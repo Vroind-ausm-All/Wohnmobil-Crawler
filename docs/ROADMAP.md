@@ -284,15 +284,17 @@ Rechtstexte prüfen lassen, Push-Dienst) wird vorbereitet, nicht ausgeführt.
 | P7-05 | P2 | Abhängigkeit `soupsieve` 3.0.3 → 4.1.2 (CVE-2026-126190, pip-audit); nur dieses Paket in beiden Lock-Dateien | windows-bootstrap | DONE (PR #63 gemergt) |
 
 
-## Phase 8 – vom Pilot zum SaaS (geplant bis 8c, nicht freigegeben)
+## Phase 8 – vom Pilot zum SaaS (geplant bis 8c; Entscheidungen F15–F21 am 14.12.2026)
 
 Auftrag des Betreibers am 19.11.2026: „Arbeite Phase 8 aus bis 8c“. **Nur Planung** – Umsetzung je Unterphase erst nach Freigabe
 (Regel 14). Details, Zielbild, Abnahmekriterien und Betreiber-Entscheidungen F15–F21: [PHASE8-SAAS.md](PHASE8-SAAS.md); Entscheidungen:
 ADR-070. Empfohlen vorab: Pilot mit 1–2 Kunden ohne neuen Code (Mandanten per Hand, `docs/SERVERBETRIEB.md`).
+Entscheidungen 14.12.2026: F15 SaaS und Installation; F3 gemeinsames Postfach; F16 Domain noch offen (voraussichtlich IONOS); F18 PayPal,
+Klarna, Überweisung; F19 später; F20 Freischaltung durch den Betreiber; F21 Erstfassungen in `docs/recht/` (Prüfung durch den Betreiber).
 
 | ID | Prio | Paket | Agent | Abhängig | Status |
 |---|---|---|---|---|---|
-| P8a-01 | P1 | Mail-Eingang je Mandant: IMAP-Abholung, Plus-Adresse mit geheimem Suffix, nur bekannte Absender, Quarantäne | source-integrations | F3, F16 | TODO |
+| P8a-01 | P1 | Mail-Eingang je Mandant: IMAP-Abholung, Plus-Adresse mit geheimem Suffix, nur bekannte Absender, Quarantäne | source-integrations | F16 (nur Betrieb) | TODO |
 | P8a-02 | P1 | Einrichtungsseite „Eingang“: Adresse, Anleitung je Börse, letzte Mail, Lücken-Warnung, Adresse neu erzeugen | scout-ui-engineer | P8a-01 | TODO |
 | P8a-03 | P2 | mobile.de-Search-API im Pilot mit echtem Händlerzugang je Mandant | source-integrations | Pilotkunde, Bedingungen | BLOCKED (Regel 12) |
 | P8a-04 | P2 | Quellenstatus je Kunde (Eingang je Weg, 7/30 Tage, Lücken) | scout-data-engineer | P8a-01 | TODO |
@@ -306,9 +308,9 @@ ADR-070. Empfohlen vorab: Pilot mit 1–2 Kunden ohne neuen Code (Mandanten per 
 | P8b-08 | P1 | Kündigung, Datenexport je Mandant, Auskunft nach Art. 15 | scout-data-engineer | P8b-02 | TODO |
 | P8c-01 | P2 | Tarife und Kontingente, Verbrauchsanzeige, weiche/harte Grenzen | acquisition-analyst | P8b-02, F19 | TODO |
 | P8c-02 | P1 | Status-Lebenszyklus Test → aktiv → überfällig → gesperrt → gekündigt → gelöscht | scout-data-engineer | P8b-02 | TODO |
-| P8c-03 | P1 | Zahlungsanbieter: gehostete Bezahlseite, Kundenportal, signierte Webhooks | source-integrations, qa-security-reviewer | F18 | BLOCKED (Regel 13) |
+| P8c-03 | P1 | Zahlungsanbieter: gehostete Bezahlseite, Kundenportal, signierte Webhooks | source-integrations, qa-security-reviewer | Anbieterwahl, Konto | BLOCKED (Regel 13, Zahlungsarten entschieden) |
 | P8c-04 | P2 | Rechnungen über den Zahlungsanbieter | source-integrations | P8c-03 | BLOCKED |
-| P8c-05 | P1 | Rechtstexte der Plattform als Vorlagen (AGB, AV-Vertrag mit TOM, Unterauftragsverarbeiter, Datenschutz), versionierte Zustimmung | Orchestrator | F21 | TODO (Prüfung durch Anwalt) |
+| P8c-05 | P1 | Rechtstexte der Plattform als Vorlagen (AGB, AV-Vertrag mit TOM, Unterauftragsverarbeiter, Datenschutz), versionierte Zustimmung | Orchestrator | – | IN_PROGRESS (Entwürfe in `docs/recht/`, Prüfung durch Anwalt; Zustimmungs-Versionierung mit P8b-03) |
 | P8c-06 | P3 | Hinweise in der App: Schätzung, §25a keine Steuerberatung, Quellenverantwortung | scout-ui-engineer | – | TODO |
 
 Später (8d): 2FA, CSP ohne `unsafe-inline`, CSRF je Sitzung, Penetrationstest, Überwachung, Staging, gesteuerte Updates, P7-04b.
