@@ -178,6 +178,26 @@ Benachrichtigungen der Börsen (P2-06) liest der Scout als `.eml` aus `import/em
 Server müssen die Mails dort ankommen – z. B. per eigenem Postfach und einem Abholprogramm (getmail/fetchmail) oder von Hand.
 Einrichtung und Zugangsdaten liegen beim Betreiber; Passwörter nur in `/etc/wohnmobil-scout/umgebung`.
 
+**Mehrere Mandanten: gemeinsames Plattform-Postfach (P8a-01, F3).** Ein IMAP-Postfach für alle Kunden; jeder Kunde leitet die
+Suchagenten-Mails automatisch an seine persönliche Plus-Adresse weiter.
+
+1. Postfach beim Mail-Anbieter anlegen (z. B. `eingang@scout.example.de`). **Prüfen**, dass Mails an `eingang+irgendwas@…` zugestellt
+   werden (nicht geprüft für IONOS).
+2. `config.local.yaml → postfach`: `aktiv: true`, `server` (z. B. `imap.ionos.de`), `adresse`. Zugangsdaten nur in
+   `/etc/wohnmobil-scout/umgebung`: `SCOUT_POSTFACH_BENUTZER`, `SCOUT_POSTFACH_PASSWORT`.
+3. Je Mandant `eingaenge → email → aktiv: true` in `mandant.yaml` und die Adresse erzeugen:
+   `sudo -u scout .venv/bin/python scout.py eingang adresse KENNUNG`. Neu erzeugen (alte Adresse sofort ungültig):
+   `… eingang adresse KENNUNG --neu --bestaetigt`.
+4. Einmal von Hand: `sudo -u scout .venv/bin/python scout.py eingang abholen --einlesen`. Danach den Timer nach Freigabe einschalten:
+   `cp betrieb/systemd/wohnmobil-scout-eingang.* /etc/systemd/system/ && systemctl daemon-reload &&
+   systemctl enable --now wohnmobil-scout-eingang.timer` (alle 10 Minuten).
+
+Zugeordnet wird nur über Kennung **und** geheimes Suffix; alles andere geht ohne Inhalt im Protokoll nach `daten/postfach-quarantaene/`
+und wird nach `quarantaene_tage` (14) gelöscht. Mails nicht erkannter Absender (z. B. die Bestätigungsmail beim Einrichten einer
+Weiterleitung) liegen beim Mandanten in `import/email/nicht_erkannt/`. Abgeholte Mails werden im Postfach gelöscht; eine Mail, die nicht
+abgelegt werden konnte, bleibt dort und wird beim nächsten Lauf erneut versucht. Mails über 5 MB bleiben ungelesen im Postfach
+(Meldung „zu groß“ im Protokoll) – von Hand löschen. Eine bekannt gewordene Eingangsadresse neu erzeugen (Absender ist fälschbar, ADR-071).
+
 ## Nicht geprüft
 
 Die Vorlagen sind nicht auf einem echten Server getestet. Geprüft ist nur die Syntax der systemd-Dateien (`systemd-analyze verify`,

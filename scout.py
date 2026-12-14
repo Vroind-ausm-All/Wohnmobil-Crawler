@@ -57,7 +57,7 @@ from wmscout.bewertung.rechner import Rechner
 from wmscout.datenbank import STATUS, Datenbank, wal_aktiv
 from wmscout.laufsperre import Laufsperre
 from wmscout.eingang import import_ordner
-from wmscout.eingang.email import mail_ordner
+from wmscout.eingang.email import eml_dateien, mail_ordner
 from wmscout.auktion import STATUS as AUKTION_STATUS
 from wmscout.auktion import AuktionSpeicher
 from wmscout import abdeckung, aufbewahrung, bewertungsverlauf, datenrechte, laufprotokoll, mandanten
@@ -456,6 +456,76 @@ def cmd_mandant(cfg, args):
             db.con.close()
         z = n["zaehler"]
         print(f"{k:<16} {n['monat']}  " + "  ".join(f"{name}={'–' if wert is None else wert}" for name, wert in z.items()))
+
+
+def cmd_eingang(cfg, args):
+    """Gemeinsames Plattform-Postfach (P8a-01): Eingangsadresse je Mandant anzeigen bzw. neu erzeugen, Mails abholen und zustellen."""
+    import imaplib
+    import json
+    from wmscout.eingang import postfach
+    try:
+        e = postfach.einstellungen(cfg)
+        if args.aktion == "adresse":
+            if not args.kennung:
+                sys.exit("Aufruf: python scout.py eingang adresse KENNUNG [--neu --bestaetigt]")
+            if args.neu and not args.bestaetigt:
+                sys.exit("Eine neue Adresse macht die bisherige sofort ungültig (Weiterleitungen beim Kunden anpassen) – "
+                         "zur Bestätigung --bestaetigt angeben")
+            mandanten.mandant_cfg(cfg, BASIS, args.kennung)                 # unbekannter Mandant → verständliche Meldung
+            postfach.adresse(e, args.kennung, "x" * postfach.SUFFIX_LAENGE)  # Grundadresse fehlt/zu lang → Meldung, bevor etwas entsteht
+            suffix = postfach.suffix_erzeugen(mandanten.ordner(cfg, BASIS, args.kennung), neu=args.neu)
+            print(postfach.adresse(e, args.kennung, suffix))
+            return
+        if args.json:
+            _protokoll_nach_stderr()
+        stat = postfach.lauf(cfg, BASIS)
+    except postfach.PostfachFehler as ex:
+        sys.exit(f"Postfach: {ex}")
+    except (OSError, imaplib.IMAP4.error) as ex:
+        sys.exit(f"Postfach nicht erreichbar: {type(ex).__name__}: {ex}")
+    fehler = []
+    if args.einlesen:
+        # alle Mandanten mit Mails im Eingang – auch liegen gebliebene aus früheren Läufen (QA Q6)
+        offen = sorted({k for k, z in postfach.ziele(cfg, BASIS).items() if eml_dateien(z.mail_ordner)} | set(stat["je_mandant"]))
+        stat["eingelesen"] = _postfach_einlesen(cfg, offen, fehler)
+    if args.json:
+        print(json.dumps({**stat, "fehler_einlesen": fehler}, ensure_ascii=False, indent=1))
+    else:
+        print(f"Postfach: {stat['abgeholt']} abgeholt, {stat['zugestellt']} zugestellt, {stat['doppelt']} doppelt, "
+              f"{stat['nicht_erkannt']} nicht erkannt, {stat['fehlerhaft']} nicht lesbar, {stat['quarantaene']} Quarantäne, "
+              f"{stat['zu_gross']} zu groß, {stat['fehler']} Fehler (bleiben im Postfach)")
+        for k, n in sorted(stat["je_mandant"].items()):
+            print(f"  {k}: {n} zugestellt" + (f" – eingelesen: {stat['eingelesen'][k]}" if k in stat.get("eingelesen", {}) else ""))
+    if fehler or stat["fehler"]:
+        sys.exit(1)
+
+
+def _postfach_einlesen(cfg, kennungen: list[str], fehler: list[str]) -> dict:
+    """Zugestellte Mails je Mandant mit dem bestehenden Mail-Import einlesen und bewerten; ein Mandant hält die anderen nicht auf."""
+    erg = {}
+    for k in kennungen:
+        try:
+            m = mandanten.mandant_cfg(cfg, BASIS, k)
+            try:
+                eingang_pruefen(m, "email")
+            except EingangDeaktiviert:
+                erg[k] = "Eingang „email“ ausgeschaltet – Mails bleiben liegen"
+                continue
+            db = Datenbank(str(BASIS / m["ausgabe"]["datenbank"]), str(sicherung_ordner(m, BASIS)), wal=wal_aktiv(m))
+            try:
+                start = datetime.now().isoformat(timespec="seconds")
+                imp = Importer(m, db)
+                imp.ausloeser = "postfach"
+                s = imp.importiere_mails(mail_ordner(m, BASIS))
+                if s["dateien"]:
+                    bewertungsverlauf.merken(db, bewerte_alle(m, db, BASIS, lauf_start=start))
+                erg[k] = {"neu": s["neu"], "preis": s["preis"], "bekannt": s["bekannt"]}
+            finally:
+                db.con.close()
+        except Exception as ex:  # noqa: BLE001 – ein Mandant darf die anderen nicht aufhalten
+            logging.getLogger("scout").exception("Postfach: Einlesen für Mandant %s fehlgeschlagen", k)
+            fehler.append(f"{k}: {type(ex).__name__}")
+    return erg
 
 
 def foto_ordner(cfg) -> Path:
@@ -857,6 +927,13 @@ def main():
     ds.add_argument("--bestaetigt", action="store_true")
     ds.add_argument("--alle-mandanten", action="store_true", help="für jeden Mandanten nacheinander (Server-Betrieb)")
     ds.add_argument("--json", action="store_true", help="Ergebnis als JSON (für Aufgabenplanung/Überwachung)")
+    eg = sub.add_parser("eingang", help="gemeinsames Postfach (Server mit Mandanten): Eingangsadresse je Mandant, Mails abholen")
+    eg.add_argument("aktion", choices=["adresse", "abholen"])
+    eg.add_argument("kennung", nargs="?", help="nur adresse: Mandanten-Kennung")
+    eg.add_argument("--neu", action="store_true", help="nur adresse: neue Adresse erzeugen (alte wird sofort ungültig)")
+    eg.add_argument("--bestaetigt", action="store_true")
+    eg.add_argument("--einlesen", action="store_true", help="nur abholen: zugestellte Mails gleich je Mandant einlesen und bewerten")
+    eg.add_argument("--json", action="store_true", help="Ergebnis als JSON (für Aufgabenplanung/Überwachung)")
     md = sub.add_parser("mandant", help="Mandanten (mehrere Firmen) anlegen, auflisten, Nutzung je Mandant")
     md.add_argument("aktion", choices=["anlegen", "liste", "nutzung"])
     md.add_argument("kennung", nargs="?", help="nur anlegen: z. B. firma-b (a–z, 0–9, Bindestrich)")
@@ -891,10 +968,13 @@ def main():
 
     cfg = lade_config(args.config)
     try:
-        if args.cmd == "mandant" or (args.cmd == "app" and args.mandanten) or (args.cmd == "datenschutz" and args.alle_mandanten):
+        if (args.cmd in ("mandant", "eingang") or (args.cmd == "app" and args.mandanten)
+                or (args.cmd == "datenschutz" and args.alle_mandanten)):
             logging_einrichten(cfg)
             if args.cmd == "mandant":
                 return cmd_mandant(cfg, args)
+            if args.cmd == "eingang":
+                return cmd_eingang(cfg, args)
             if args.cmd == "datenschutz":
                 return cmd_datenschutz_mandanten(cfg, args)
             from wmscout.app import starte_mandanten

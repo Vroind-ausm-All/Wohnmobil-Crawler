@@ -4,6 +4,20 @@ Nur tatsächlich ausgeführte Prüfungen. Nicht Ausgeführtes steht unter „nic
 
 ---
 
+## P8a-01 – Plattform-Postfach (14.12.2026) · REVIEW
+
+| Prüfung | Ergebnis |
+|---|---|
+| Vollsuite `pytest -q` (Linux, Python 3.13) | 2824 passed (7:16 min) |
+| `tests/test_postfach.py` (Fake-IMAP: Zuordnung, Quarantäne, Absender, Größe, Fehlerisolation, Grenzen, Dubletten, Protokoll, CLI) | grün (in Vollsuite) |
+| `tests/test_serverbetrieb.py` inkl. neuer Units (`systemd-analyze verify`) | grün |
+| `ruff check .` | grün |
+| QA-Review (qa-security-reviewer) | Freigabe mit Auflagen; Q1–Q3, Q5–Q9 behoben, Q4 dokumentiert |
+| Echtes IMAP-Postfach (IONOS), TLS, Plus-Adressen, Zustellköpfe | **nicht geprüft** |
+| Timer im Serverbetrieb, Einlesen parallel zur App | **nicht geprüft** |
+
+---
+
 ## CI-W1 – Windows-Testsuite (20.11.2026) · REVIEW
 
 | Prüfung | Ergebnis |

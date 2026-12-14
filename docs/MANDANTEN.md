@@ -50,6 +50,12 @@ python scout.py app --mandanten --lokal firma-b # zusätzlich über http://127.0
 * Nutzung aller Mandanten eines Monats: `python scout.py mandant nutzung --monat 2026-10` (Grundlage für eine spätere,
   optionale Abrechnung; keine Preise).
 
+## Suchagenten-Mails (P8a-01)
+
+Alle Mandanten teilen ein Plattform-Postfach; jeder bekommt eine eigene Eingangsadresse `eingang+<kennung>.<suffix>@…`
+(`python scout.py eingang adresse KENNUNG`). Abholen und je Mandant einlesen: `python scout.py eingang abholen --einlesen` bzw. der Timer
+`wohnmobil-scout-eingang.timer`. Einrichtung: `docs/SERVERBETRIEB.md`, Abschnitt 11. `postfach` ist in `mandant.yaml` verboten.
+
 ## Grenzen und offene Punkte
 
 * Ein Prozess bedient alle Mandanten; jeder Mandant hat eigene Sperre und eigene Verbindung, aber Threads und Live-Grenzen

@@ -18,7 +18,8 @@ from wmscout.team import TeamSpeicher
 
 BETRIEB = BASIS / "betrieb"
 UNITS = ("wohnmobil-scout-app.service", "wohnmobil-scout-portal.service", "wohnmobil-scout-sicherung.service", "wohnmobil-scout-sicherung.timer",
-         "wohnmobil-scout-datenschutz.service", "wohnmobil-scout-datenschutz.timer")
+         "wohnmobil-scout-datenschutz.service", "wohnmobil-scout-datenschutz.timer", "wohnmobil-scout-eingang.service",
+         "wohnmobil-scout-eingang.timer")
 
 
 def _abschnitte(text: str) -> dict[str, dict[str, list[str]]]:
@@ -57,6 +58,13 @@ def test_systemd_dienste():
     assert portal["Unit"]["StartLimitBurst"] == ["5"]                                        # Fehlkonfiguration: kein Dauer-Neustart
     timer = _abschnitte((BETRIEB / "systemd" / UNITS[3]).read_text(encoding="utf-8"))
     assert timer["Timer"]["Persistent"] == ["true"] and timer["Install"]["WantedBy"] == ["timers.target"]
+    eingang = _abschnitte((BETRIEB / "systemd" / UNITS[6]).read_text(encoding="utf-8"))          # P8a-01: Postfach aller Mandanten
+    s = eingang["Service"]
+    assert s["ExecStart"] == ["/opt/wohnmobil-scout/.venv/bin/python scout.py eingang abholen --einlesen"]
+    assert s["User"] == ["scout"] and s["ProtectSystem"] == ["strict"] and s["UMask"] == ["0077"]
+    assert "/opt/wohnmobil-scout/mandanten" in s["ReadWritePaths"][0].split() and "umgebung" in s["EnvironmentFile"][0]
+    assert s["Environment"] == ["SCOUT_PROTOKOLL_NUR_KONSOLE=1"]
+    assert _abschnitte((BETRIEB / "systemd" / UNITS[7]).read_text(encoding="utf-8"))["Install"]["WantedBy"] == ["timers.target"]
 
 
 def _unit_meldungen(pfad: Path) -> list[str]:

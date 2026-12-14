@@ -6,6 +6,24 @@ Wert „–“.
 
 ---
 
+## P8a-01 – Mail-Eingang über gemeinsames Plattform-Postfach (14.12.2026) · Status: REVIEW
+
+- **Auftrag:** Phase 8a nach den Entscheidungen des Betreibers vom 14.12.2026 (F3 gemeinsames Postfach).
+- **Umsetzung:** `wmscout/eingang/postfach.py` – IMAP über TLS, Zugang aus `SCOUT_POSTFACH_BENUTZER/PASSWORT`; Adresse je Mandant
+  `eingang+<kennung>.<suffix>@…`, Suffix 80 Bit in `mandanten/<k>/daten/eingang.json` (600); Zuordnung nur bei Kennung und Suffix;
+  Ablage als `.eml` in `import/email/` (bekannter Absender), `nicht_erkannt/` bzw. `fehlerhaft/` des Mandanten, sonst Quarantäne der
+  Plattform (14 Tage). CLI `scout.py eingang adresse|abholen [--einlesen] [--json]`, `config.yaml → postfach` (aus), `postfach` in
+  `mandant.yaml` verboten, systemd-Vorlagen `wohnmobil-scout-eingang.service/.timer` (aus). ADR-071.
+- **QA (qa-security-reviewer):** Freigabe mit Auflagen, keine kritischen Befunde. Behoben: Q1 liegen gebliebene Mails blockierten bei
+  `max_mails` andere Mandanten, Q2 unerwartete Ausnahme brach den Lauf ab, Q3 zu große Mails wurden ohne Ablage gelöscht (bleiben jetzt im
+  Postfach), Q5 Abnahmetext angepasst, Q6 `--einlesen` liest alle Mandanten mit Mails im Eingang, Q7 Docstring, Q8 Adresse vorab geprüft
+  und Suffix exklusiv angelegt, Q9 Dubletten in der Quarantäne. Q4 (fälschbarer Absender) als Restrisiko in ADR-071 dokumentiert.
+- **Tests:** `tests/test_postfach.py` (Fake-IMAP) – siehe TEST-REPORT.
+- **Nicht geprüft:** echtes Postfach (IONOS: Zustellung von Plus-Adressen, Zustellköpfe), TLS-Verbindung, Timer im Betrieb, Einlesen
+  parallel zur laufenden App.
+
+---
+
 ## CI-W1 – Windows-Testsuite hing seit PR #61 (20.11.2026) · Status: REVIEW
 
 - **Auftrag:** Betreiber 20.11.2026: Arbeit aus der vorigen Sitzung fortsetzen (Windows-Diagnose aus PR #65).

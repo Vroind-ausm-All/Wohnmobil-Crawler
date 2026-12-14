@@ -1610,3 +1610,33 @@ Format: Kontext · Entscheidung · Alternativen · Folgen. Status: **gilt**, **v
 * **Folgen / offen:** Ein Prozess mit einem Thread-Pool für alle Mandanten – Grenze vor 8d messen. Wildcard-Zertifikat braucht einen
   DNS-Anbieter mit API. Entscheidungen F3, F15–F21 des Betreibers.
 
+## ADR-071 – Gemeinsames Plattform-Postfach: Zuordnung über geheimes Suffix, Zustellung in den Mail-Ordner des Mandanten · angenommen (14.12.2026)
+
+* **Kontext:** P8a-01, Entscheidung F3 „gemeinsames Postfach“. Jeder SaaS-Kunde braucht einen erlaubten Datenzugang (Regeln 11/12):
+  seine eigenen Suchagenten-Mails. Ein Postfach je Kunde wäre Verwaltungsaufwand und Kosten.
+* **Entscheidung:**
+  1. Ein IMAP-Postfach (TLS, Zugang nur aus Umgebungsvariablen), Adresse je Mandant `<lokal>+<kennung>.<suffix>@<domain>`. Das Suffix
+     (Base32, 80 Bit) liegt nur in `mandanten/<k>/daten/eingang.json` (600). Zugestellt wird nur bei passender Kennung **und** Suffix
+     (Vergleich in konstanter Zeit); mehrere gültige Mandanten in einer Mail → Quarantäne.
+  2. Gelesen werden die Empfängerköpfe `Delivered-To`, `X-Original-To`, `Envelope-To`, `X-Envelope-To`, `To`, `Cc` – bei automatischer
+     Weiterleitung steht die Plus-Adresse meist nur in den Zustellköpfen. Fälschbar sind sie, aber ohne Suffix nutzlos.
+  3. **Zustellung statt Direktimport:** Die Mail wird als `.eml` in `import/email/` des Mandanten gelegt und dort vom bestehenden
+     Mail-Import eingelesen (`eingang abholen --einlesen` oder später). Dadurch gelten Dubletten-Logik, Fristen, Ordner `eingelesen/`,
+     `nicht_erkannt/`, `fehlerhaft/` und der Schalter `eingaenge → email` unverändert. Nur Mails mit bekanntem Absender (Kleinanzeigen,
+     mobile.de) gehen in den Eingang; andere zum Mandanten nach `nicht_erkannt/` (er sieht z. B. die Bestätigungsmail seiner Weiterleitung).
+  4. Nicht zuordenbare Mails liegen in `daten/postfach-quarantaene/` der Plattform und werden nach 14 Tagen gelöscht; der Betreiber sieht
+     nur sie, nie zuordenbare Mails. Protokoll ohne Adressen, Betreffs, Inhalte.
+  5. Eine Mail wird erst nach erfolgreicher Ablage im Postfach gelöscht; ein Fehler bei einer Mail oder einem Mandanten hält die anderen
+     nicht auf – gescheiterte Mails bleiben liegen und zählen nicht zur Grenze `max_mails` (höchstens das Fünffache je Lauf ansehen).
+     Mails über 5 MB werden nicht geladen und bleiben im Postfach (Betreiber löscht von Hand). Abholung per systemd-Timer (vorbereitet,
+     aus, Regel 13).
+  6. **Restrisiko Absender:** Erkannt wird über den `From`-Kopf, der fälschbar ist; DKIM/`Authentication-Results` werden nicht geprüft.
+     Wer die Adresse eines Mandanten kennt, könnte erfundene Treffer (z. B. falsche Preise) einschleusen. Die Adresse ist deshalb geheim zu
+     halten und bei Verdacht neu zu erzeugen; Prüfung von `Authentication-Results` des eigenen Mailservers als spätere Härtung (8d).
+* **Alternativen:** Postfach je Kunde (Kosten, Verwaltung); Eingangs-Webhook eines Mail-Dienstes (Zusatzdienst, F3 abgelehnt); Suffix
+  per HMAC aus einem Plattform-Schlüssel (spart die Datei, aber Neu-Erzeugen bräuchte trotzdem einen gespeicherten Zähler); Suffix in der
+  Mandanten-Datenbank (Schema-Migration nur dafür; mit `plattform.sqlite` in P8b-02 neu bewerten).
+* **Folgen / offen:** Ob das Postfach beim gewählten Anbieter (voraussichtlich IONOS, F16) Plus-Adressen zustellt und welche Zustellköpfe
+  es setzt, ist **nicht geprüft**. Manuell weitergeleitete Mails (Absender = Kunde) werden nicht eingelesen – nur automatische
+  Weiterleitung. Anzeige der Adresse in der App: P8a-02.
+
