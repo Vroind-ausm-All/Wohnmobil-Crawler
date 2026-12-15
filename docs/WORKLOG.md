@@ -24,6 +24,26 @@ Wert „–“.
 
 ---
 
+## P8-E – Entscheidungen Phase 8 und Erstfassung Rechtstexte (14.12.2026) · Status: REVIEW
+
+- **Auftrag:** Betreiber 14.12.2026: „F15 beides, F3 gemeinsames Postfach, F16 noch keine Domain – würde es aber voraussichtlich über
+  IONOS einrichten, F18: Paypal, Klarna und Überweisung. F19: später festlegen. F20 am Anfang Freischaltung durch mich, F21: erstelle hier
+  eine Erstfassung, die ich dann prüfen lasse“.
+- **Erledigt:** Entscheidungstabelle in `docs/PHASE8-SAAS.md` (Entscheidung + Folgen je Frage), ROADMAP Phase 8 (P8a-01 nur noch für den
+  Betrieb von der Domain abhängig, P8c-03 wartet auf Anbieterwahl/Konto, P8c-05 IN_PROGRESS), Nachtrag zu ADR-070.
+- **F21:** Erstfassungen in `docs/recht/`: `AGB-ENTWURF.md` (B2B, Freischaltung durch Betreiber, Datenzugang nur über Kundenwege,
+  Schätzungen/§25a keine Beratung, Export/Löschung), `AV-VERTRAG-ENTWURF.md` (Art. 28 mit Anlage 1 Datenarten und Fristen aus
+  `config.yaml → datenschutz`, Anlage 2 TOM aus Code und Betriebsdoku, Anlage 3 Unterauftragsverarbeiter mit Platzhaltern),
+  `DATENSCHUTZ-PLATTFORM-ENTWURF.md`, `README.md` mit Platzhaltern und Fragen an die anwaltliche Prüfung. Alle als ENTWURF, keine
+  Rechtsberatung, Firmendaten als Platzhalter.
+- **Abgeglichen mit dem Code:** scrypt-Hash (`wmscout/team.py`), Cookie `HttpOnly; SameSite=Lax`, `Secure` hinter HTTPS, 30 Tage
+  (`wmscout/web/api.py`), Leerlauf 72 h, Fristen 6/12 Monate, 30 Tage, 24 Monate, 10 Jahre (`config.yaml`), Sicherungen `behalten: 10`,
+  Caddy-Protokoll 14 Tage mit gekürzter IP (`docs/SERVERBETRIEB.md`).
+- **Tests:** `tests/test_projekt.py` 18 passed; ruff grün. Inhaltliche/rechtliche Richtigkeit: **nicht geprüft** (Anwalt).
+- **Offen:** Anbieterwahl Zahlung (Klarna im B2B-Abo prüfen), Domain/Postfach bei IONOS (Plus-Adressen prüfen), F17, F19.
+
+---
+
 ## CI-W1 – Windows-Testsuite hing seit PR #61 (20.11.2026) · Status: REVIEW
 
 - **Auftrag:** Betreiber 20.11.2026: Arbeit aus der vorigen Sitzung fortsetzen (Windows-Diagnose aus PR #65).

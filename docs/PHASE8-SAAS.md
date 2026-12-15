@@ -11,7 +11,7 @@ Rechtstexte entscheidet der Betreiber (Regel 13). Entscheidungen: ADR-070. Arbei
 | Mandanten mit eigener Datenbank, eigenem Audit, eigenen Zugängen | `wmscout/mandanten.py`, `docs/MANDANTEN.md` (G2) | Anlegen nur per Kommandozeile; Zuordnung Hostname → Mandant wird beim **Start** gebaut (neuer Kunde erst nach Neustart erreichbar) |
 | Einladungslink, Passwort selbst setzen | `team.py` (F4) | „Passwort vergessen“; Versand per Mail (heute gibt der Inhaber den Link weiter) |
 | Nutzungszähler je Monat und Nutzer | `wmscout/nutzung.py` (G1) | Tarif-Kontingente, Abrechnung |
-| E-Mail-Suchagenten einlesen, EML/CSV/HTML-Upload | `wmscout/eingang/email`, CampRCrawlR Paket 4 | eigene **Eingangsadresse je Kunde**, automatische Abholung (F3 offen) |
+| E-Mail-Suchagenten einlesen, EML/CSV/HTML-Upload | `wmscout/eingang/email`, CampRCrawlR Paket 4 | eigene **Eingangsadresse je Kunde**, automatische Abholung (F3: gemeinsames Postfach) |
 | API-Rahmen, Händlerzugänge je Firma, Verbindungstest | `quellen/api_rahmen.py`, `zugaenge.py` (G0, F4) | Test mit echtem Zugang; Freigabe nach Nutzungsbedingungen |
 | Mailversand (SMTP) für Treffer-Benachrichtigung | `benachrichtigung.py` | allgemeiner Versand für Konto-Mails (Bestätigung, Passwort, Rechnung) |
 | Einstellungen | `config.yaml` / `mandant.yaml` | Oberfläche für den Kunden |
@@ -47,7 +47,8 @@ der Kunde bringt seine Daten über **seine** Suchagenten und **seine** Händlerz
 | P8a-03 | **mobile.de-Search-API im Pilot** mit dem echten Händlerzugang eines Pilotkunden: Adapter auf `api_rahmen`, Zugang je Mandant (`WMSCOUT_<KENNUNG>_…`), Speicherdauer nach den Nutzungsbedingungen | **BLOCKED** bis schriftliche Freigabe/Bedingungen vorliegen (Regel 12). Dann: Vertragstest gegen aufgezeichnete Antworten, Kontingent, Abbruch bei 401/403/429, Löschung nach Bedingungen |
 | P8a-04 | **Quellenstatus je Kunde:** Eingang der letzten 7/30 Tage je Weg (Mail, Upload, API), Hinweis bei Lücken; Grundlage für Support | Test: Zahlen je Mandant getrennt; kein Zugriff auf andere Mandanten |
 
-**Abhängigkeit:** F3 (Mail-Technik) und F16 (Plattform-Domain/Postfach). P8a-03 hängt am Pilotkunden und den Bedingungen von mobile.de.
+**Abhängigkeit:** F3 entschieden (gemeinsames Postfach); für den Betrieb fehlt noch die Domain mit Postfach (F16, IONOS). Entwicklung und
+Tests mit Fake-IMAP gehen ohne Domain. P8a-03 hängt am Pilotkunden und den Bedingungen von mobile.de.
 
 ---
 
@@ -74,7 +75,7 @@ der Kunde bringt seine Daten über **seine** Suchagenten und **seine** Händlerz
 |---|---|---|
 | P8c-01 | **Tarife und Kontingente** in der Plattform-Konfiguration (z. B. Nutzer, Standorte, Verkaufsanfragen/Monat, Speicher); Anzeige „Verbrauch“ für den Inhaber; Überschreitung zuerst nur Hinweis, harte Grenze schaltbar | Test: Zählung aus `nutzung.py`; Hinweis bei 80 %/100 %; harte Grenze blockiert nur Neuanlagen, nie Lesen/Export |
 | P8c-02 | **Status-Lebenszyklus:** Test (z. B. 30 Tage) → aktiv → überfällig (Hinweis) → gesperrt (nur lesen) → gekündigt → gelöscht; Fristen konfigurierbar; jede Änderung im Plattform-Audit | Test: Übergänge nur in erlaubter Richtung; Daten bleiben bis zur Löschfrist; Export immer möglich |
-| P8c-03 | **Zahlungsanbieter-Anbindung:** gehostete Bezahlseite und Kundenportal des Anbieters (keine Kartendaten bei uns), Webhooks mit Signaturprüfung, idempotent, Status aus Webhook → P8c-02 | **BLOCKED** bis Anbieter/Konto gewählt (F18, Regel 13). Dann: Test mit aufgezeichneten Webhooks (gültig, gefälscht, doppelt, außer Reihenfolge); kein Geheimnis im Repository |
+| P8c-03 | **Zahlungsanbieter-Anbindung:** gehostete Bezahlseite und Kundenportal des Anbieters (keine Kartendaten bei uns), Webhooks mit Signaturprüfung, idempotent, Status aus Webhook → P8c-02 | Zahlungsarten entschieden (F18: PayPal, Klarna, Überweisung); **wartet** auf Anbieterwahl und Konto (Regel 13). Dann: Test mit aufgezeichneten Webhooks (gültig, gefälscht, doppelt, außer Reihenfolge); kein Geheimnis im Repository |
 | P8c-04 | **Rechnungen:** über den Zahlungsanbieter (Pflichtangaben, USt, Rechnungsnummern) statt eigener Buchhaltung; Rechnung im Konto abrufbar; Aufbewahrung 10 Jahre beim Anbieter | Steuerliche Prüfung durch den Betreiber; Test: Link zur Rechnung nur für den Inhaber |
 | P8c-05 | **Rechtstexte der Plattform (Vorlagen):** AGB, AV-Vertrag nach Art. 28 DSGVO mit TOM (aus DATENRECHTE/PILOTBETRIEB/SERVERBETRIEB), Liste der Unterauftragsverarbeiter, Datenschutzerklärung der Plattform; versioniert, Zustimmung je Version | **Rechtliche Prüfung durch den Betreiber** (Anwalt); Test: neue Version → erneute Zustimmung beim nächsten Login, alte Zustimmungen bleiben nachweisbar |
 | P8c-06 | **Hinweise in der App:** Bewertungen und Max-EK sind Schätzungen; §25a-Rechnung ist keine Steuerberatung; Quellen-Nutzung liegt in der Verantwortung des Kunden (eigene Suchagenten/Zugänge) | Texte an Bewertung, Kalkulation und Eingangsseite; Test: Hinweise sichtbar |
@@ -96,15 +97,19 @@ Penetrationstest erledigt sein.
 
 Jedes Paket wie bisher: eigener Branch, Tests, eine QA-Runde, PR gegen den Integrationszweig.
 
-## Entscheidungen des Betreibers (vor dem jeweiligen Paket)
+## Entscheidungen des Betreibers
 
-| Nr. | Frage | betrifft | Empfehlung |
-|---|---|---|---|
-| F15 | Geschäftsmodell: SaaS, Installation beim Kunden (`KUNDENINSTALLATION.md`) oder beides? | ganz 8b/8c | beides; 8b/8c nur für SaaS, Installation bleibt ohne Konto/Bezahlung |
-| F16 | Plattform-Domain, Subdomain je Kunde, Wildcard-Zertifikat (DNS-Anbieter mit API für Caddy) | P8a-01, P8b-02/03 | eigene Domain nur für die Plattform |
-| F3 | Mail-Eingang: IMAP-Postfach mit Plus-Adressen oder Eingangs-Webhook eines Mail-Dienstes? | P8a-01 | IMAP mit Plus-Adressen (kein Zusatzdienst, bestehender Mail-Parser) |
-| F17 | Dienst für Konto-Mails (Versand, SPF/DKIM) | P8b-01 | EU-Anbieter mit SMTP-Zugang |
-| F18 | Zahlungsanbieter und Konto | P8c-03/04 | Anbieter mit gehosteter Bezahlseite, Kundenportal und Rechnungsstellung |
-| F19 | Tarife: Preise, Grenzen, Testdauer | P8c-01/02 | erst nach dem Pilot festlegen |
-| F20 | Neue Kunden automatisch oder erst nach Freischaltung? | P8b-03 | Freischaltung durch den Betreiber in der Anfangszeit |
-| F21 | Rechtstexte (AGB, AV-Vertrag, Datenschutz) vom Anwalt | P8c-05 | vor dem ersten zahlenden Kunden |
+Festgelegt am 14.12.2026 („F15 beides, F3 gemeinsames Postfach, F16 noch keine Domain – würde es aber voraussichtlich über IONOS
+einrichten, F18: Paypal, Klarna und Überweisung. F19: später festlegen. F20 am Anfang Freischaltung durch mich, F21: erstelle hier eine
+Erstfassung, die ich dann prüfen lasse“).
+
+| Nr. | Frage | betrifft | Entscheidung | Folgen / offen |
+|---|---|---|---|---|
+| F15 | Geschäftsmodell | ganz 8b/8c | **beides:** SaaS und Installation beim Kunden | 8b/8c nur für SaaS; Installation (`KUNDENINSTALLATION.md`) bleibt ohne Konto/Bezahlung |
+| F3 | Mail-Eingang | P8a-01 | **gemeinsames Postfach** (IMAP, Plus-Adressen mit geheimem Suffix je Mandant) | Postfach muss Plus-Adressen zustellen (bei IONOS vor P8a-01-Betrieb prüfen; sonst Sammeladresse/Catch-all einer Subdomain) |
+| F16 | Plattform-Domain | P8a-01, P8b-02/03 | **noch keine Domain**, voraussichtlich bei **IONOS** | Empfehlung: Wildcard-DNS-Eintrag `*.[domain]` (A/AAAA) auf den Server und Caddy **On-Demand-TLS** mit `ask`-Prüfung gegen die Plattform-Datenbank (Zertifikat je Subdomain, kein DNS-API-Modul nötig); Alternative Wildcard-Zertifikat über das Caddy-DNS-Modul für IONOS (eigener Build). Bis dahin entwickeln und testen ohne Domain |
+| F17 | Dienst für Konto-Mails | P8b-01 | offen | Naheliegend: SMTP desselben Anbieters (IONOS) für den Anfang; SPF/DKIM/DMARC einrichten |
+| F18 | Zahlungsanbieter | P8c-03/04 | **PayPal, Klarna und Überweisung** | Anbieter mit gehosteter Bezahlseite, der alle drei Arten bündelt (z. B. Mollie oder Stripe), statt drei Einzelanbindungen. **Zu prüfen:** Klarna für wiederkehrende Zahlungen von Unternehmern (B2B-Abo) und Rechnungsstellung beim Anbieter. P8c-03 nicht mehr inhaltlich blockiert, wartet auf Anbieterwahl und Konto (Regel 13) |
+| F19 | Tarife | P8c-01/02 | **später festlegen** | P8c-01 mit Platzhalter-Tarifen in der Konfiguration umsetzbar |
+| F20 | Freischaltung | P8b-03 | **am Anfang Freischaltung durch den Betreiber** | Freigabe-Modus standardmäßig an; Schalter für später |
+| F21 | Rechtstexte | P8c-05 | **Erstfassung durch Claude, Prüfung durch den Betreiber/Anwalt** | Entwürfe in [`docs/recht/`](recht/README.md): AGB, AV-Vertrag mit TOM und Unterauftragsverarbeitern, Datenschutzerklärung der Plattform |

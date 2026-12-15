@@ -8,13 +8,25 @@ Nur tatsächlich ausgeführte Prüfungen. Nicht Ausgeführtes steht unter „nic
 
 | Prüfung | Ergebnis |
 |---|---|
-| Vollsuite `pytest -q` (Linux, Python 3.13) | 2824 passed (7:16 min) |
+| Vollsuite `pytest -q` (Linux, Python 3.13) | 2824 passed (7:16 min); nach Korrektur des Speicher-Wächters in `tests/conftest.py` erneut grün |
+| CI-Fehler `test_netz.py::test_sperre_bricht_sofort_ab_ohne_wiederholung[403]` (Pause 0.2 mitgezählt) | Ursache: Wächter-Thread rief `time.sleep(0.2)`, den der Test prozessweit ersetzt; mit alter `conftest.py` nachgestellt (Probetest schlägt fehl), mit neuer grün |
 | `tests/test_postfach.py` (Fake-IMAP: Zuordnung, Quarantäne, Absender, Größe, Fehlerisolation, Grenzen, Dubletten, Protokoll, CLI) | grün (in Vollsuite) |
 | `tests/test_serverbetrieb.py` inkl. neuer Units (`systemd-analyze verify`) | grün |
 | `ruff check .` | grün |
 | QA-Review (qa-security-reviewer) | Freigabe mit Auflagen; Q1–Q3, Q5–Q9 behoben, Q4 dokumentiert |
 | Echtes IMAP-Postfach (IONOS), TLS, Plus-Adressen, Zustellköpfe | **nicht geprüft** |
 | Timer im Serverbetrieb, Einlesen parallel zur App | **nicht geprüft** |
+
+---
+
+## P8-E – Entscheidungen Phase 8, Rechtstexte (14.12.2026) · REVIEW
+
+| Prüfung | Ergebnis |
+|---|---|
+| `pytest tests/test_projekt.py` (Belege, Namensschutz, Agenten) | 18 passed |
+| `ruff check .` | grün |
+| Rechtliche Prüfung der Entwürfe in `docs/recht/` | **nicht geprüft** (Betreiber/Anwalt) |
+| Vollsuite | nicht ausgeführt – nur Dokumentation geändert |
 
 ---
 

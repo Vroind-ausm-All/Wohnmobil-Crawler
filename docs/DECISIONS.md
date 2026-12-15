@@ -1609,6 +1609,12 @@ Format: Kontext · Entscheidung · Alternativen · Folgen. Status: **gilt**, **v
   bleibt als zweiter Weg).
 * **Folgen / offen:** Ein Prozess mit einem Thread-Pool für alle Mandanten – Grenze vor 8d messen. Wildcard-Zertifikat braucht einen
   DNS-Anbieter mit API. Entscheidungen F3, F15–F21 des Betreibers.
+* **Nachtrag 14.12.2026 – Entscheidungen des Betreibers:** SaaS und Installation beim Kunden (F15); gemeinsames IMAP-Postfach mit
+  Plus-Adressen (F3, wie Punkt 2); Domain noch offen, voraussichtlich IONOS (F16) – empfohlen Wildcard-DNS plus Caddy On-Demand-TLS mit
+  `ask`-Prüfung, damit kein DNS-API-Modul nötig ist; Zahlungsarten PayPal, Klarna, Überweisung über **einen** Anbieter mit gehosteter
+  Bezahlseite (F18, Punkt 3 bleibt; Klarna im B2B-Abo zu prüfen); Tarife später (F19); Freischaltung neuer Kunden durch den Betreiber
+  (F20); Rechtstexte als Erstfassung in `docs/recht/`, anwaltliche Prüfung durch den Betreiber (F21). Status bleibt „vorgeschlagen“, bis
+  die erste Unterphase umgesetzt und abgenommen ist.
 
 ## ADR-071 – Gemeinsames Plattform-Postfach: Zuordnung über geheimes Suffix, Zustellung in den Mail-Ordner des Mandanten · angenommen (14.12.2026)
 
