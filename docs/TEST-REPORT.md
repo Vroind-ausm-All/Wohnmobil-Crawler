@@ -4,6 +4,17 @@ Nur tatsächlich ausgeführte Prüfungen. Nicht Ausgeführtes steht unter „nic
 
 ---
 
+## P8-E – Entscheidungen Phase 8, Rechtstexte (14.12.2026) · REVIEW
+
+| Prüfung | Ergebnis |
+|---|---|
+| `pytest tests/test_projekt.py` (Belege, Namensschutz, Agenten) | 18 passed |
+| `ruff check .` | grün |
+| Rechtliche Prüfung der Entwürfe in `docs/recht/` | **nicht geprüft** (Betreiber/Anwalt) |
+| Vollsuite | nicht ausgeführt – nur Dokumentation geändert |
+
+---
+
 ## CI-W1 – Windows-Testsuite (20.11.2026) · REVIEW
 
 | Prüfung | Ergebnis |
