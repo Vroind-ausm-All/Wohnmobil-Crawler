@@ -6,6 +6,66 @@ Wert „–“.
 
 ---
 
+## CI-W1 – Windows-Testsuite hing seit PR #61 (20.11.2026) · Status: REVIEW
+
+- **Auftrag:** Betreiber 20.11.2026: Arbeit aus der vorigen Sitzung fortsetzen (Windows-Diagnose aus PR #65).
+- **Befund:** Seit PR #61 blieb der Windows-Pytest-Job in jedem Lauf stehen, bis GitHub ihn abbrach – ohne Protokoll (404). Weder der
+  Hänger-Wächter (faulthandler) noch Zeitgrenzen am Schritt oder `timeout` im Schritt griffen: Der Runner selbst stand.
+- **Eingrenzung:** Windows-Suite in 6 Teilläufen (5 grün in 2–4 Minuten), dann der hängende Teil je Datei ein Job: nur
+  `tests/test_datei_upload.py` blieb stehen. Lokal und ohne Netz nach außen lief alles grün (Spitze 260 MB Speicher).
+- **Ursache:** `test_ungueltige_uebertragung_und_groesse` hatte `"a" * 6_666_672` als Parameter ohne `ids=` – die Test-ID war 6,7 MB
+  lang. pytest schreibt sie in `PYTEST_CURRENT_TEST` (unter Windows höchstens 32767 Zeichen) und mit `-v` als eine Protokollzeile; mit
+  `-v` blieb so auch der Linux-Runner stehen. Wie genau der Windows-Runner daran erstickt, ist nicht weiter untersucht.
+- **Geänderte Dateien:** `tests/test_datei_upload.py` (`ids=`), `tests/conftest.py` (Sperre gegen Test-IDs über 1000 Zeichen,
+  Hänger- und Speicher-Wächter aus der Diagnose), `.github/workflows/tests.yml` (Stand des Integrationszweigs plus
+  `timeout-minutes: 45` für Tests und Windows-Start), `.gitignore`.
+- **Review-Ergebnis:** nicht von der QA geprüft.
+
+## P7-01b-N – Nachkorrektur Fristen nach Anonymisierung (20.11.2026) · Status: REVIEW
+
+- **Auftrag:** Betreiber 20.11.2026: „Kannst du die offenen Punkte bitte noch klären vom letzten PR“ (PR #63: QA-Korrekturen nicht nachgeprüft).
+- **Anlass:** QA-Nachprüfung der in PR #63 gemergten Korrekturen: B2 bestätigt behoben, B1 nur teilweise – drei neue Befunde.
+- **Geänderte Dateien:** `wmscout/datenrechte.py`, `wmscout/datenbank.py` (`_ohne_personendaten`), `tests/test_restpunkte.py`.
+- **Korrekturen:**
+  - **N1 (hoch):** Neu-Einlesen der Details verwarf den gespeicherten Stand des Anschreibentexts → beim nächsten Anonymisieren blieben
+    Name und Telefonnummer dauerhaft stehen. Jetzt bleiben `anonymisiert_anschreiben_laenge`/`_hash` beim Neu-Einlesen erhalten.
+  - **N2 (mittel):** Ersetzter (statt ergänzter) Anschreibentext: Prüfsumme des bereinigten Stands; passt der Anfang nicht mehr, wird der
+    Text beim erneuten Anonymisieren geleert statt gekürzt.
+  - **N3 (mittel):** Besichtigung vor dem Anonymisieren angelegt, danach abgeschlossen: maßgeblich ist jetzt die letzte Änderung.
+- **Tests:** siehe TEST-REPORT; die drei neuen Tests scheitern am alten Code.
+- **Review-Ergebnis:** Korrektur der QA-Nachprüfung; nicht erneut von der QA geprüft.
+
+## P8 – Planung Phase 8 „vom Pilot zum SaaS“ bis 8c (19.11.2026) · Status: DONE (PR #62 gemergt)
+
+- **Auftrag:** Betreiber 19.11.2026: „Arbeite Phase 8 aus bis 8c“ (nach der Frage, was für ein SaaS-fertiges Werkzeug fehlt).
+- **Verantwortlicher Agent:** Orchestrator (Planung im Stil von `scout-architect`).
+- **Vorab:** Integrationszweig per Fast-Forward auf `main` (226dbdc) gebracht – er lag 16 Commits zurück (PR #60, #61 gingen nach `main`).
+- **Geänderte Dateien:** `docs/PHASE8-SAAS.md` (neu), `docs/ROADMAP.md` (Phase 8, P7-04 DONE), `docs/DECISIONS.md` (ADR-070), dieser Eintrag.
+- **Ergebnis:** 18 Arbeitspakete (8a: 4, 8b: 8, 8c: 6) mit Abnahmekriterien, Abhängigkeiten und Betreiber-Entscheidungen F15–F21;
+  P8a-03 und P8c-03/04 BLOCKED bis Freigabe bzw. Anbieterwahl. Kein Code geändert.
+- **Tests:** `pytest tests/test_projekt.py` (Dokumentstruktur), `ruff check .` – siehe TEST-REPORT.
+- **Review-Ergebnis:** nicht von Architekt/QA geprüft (reine Planung).
+- **Nächster sinnvoller Schritt:** Entscheidungen F15, F3, F16 treffen; Pilot mit 1–2 Kunden; dann Freigabe für 8a.
+
+## P7-01b, P7-04b, P7-05 – Phase-7-Restpunkte (19.11.2026) · Status: DONE (PR #63 gemergt)
+
+- **Auftrag:** Betreiber 19.11.2026: „Überprüfe die Tests und stelle den Rest von der Phase komplett ab“ → Rückfrage: Phase 7 fertigstellen.
+- **Verantwortlicher Agent:** Orchestrator (im Stil von `scout-data-engineer` / `windows-bootstrap`); QA `qa-security-reviewer`.
+- **Geänderte Dateien:** `wmscout/datenrechte.py`, `scout.py` (`protokoll_handler`), `wmscout/web/api.py` (Fehlermeldung), `betrieb/systemd/*.service`,
+  `requirements.txt`, `requirements-dev.txt`; Tests `test_restpunkte.py` (neu), `test_serverbetrieb.py` (genauere Prüfung); Doku ROADMAP,
+  DATENRECHTE, SERVERBETRIEB.
+- **Implementierte Funktionen:**
+  - **P7-01b:** Nach dem Anonymisieren angelegte Besichtigungen und eingetragene Kontakttexte machen ein Inserat wieder fällig – erst
+    wenn auch sie älter als die Frist sind. Erneutes Anonymisieren leert die seither eingetragenen Kontakttexte und kürzt den
+    Anschreibentext auf den Stand der letzten Anonymisierung (dort hängt Nachfassen an).
+  - **P7-04b:** `SCOUT_PROTOKOLL_NUR_KONSOLE=1` (in allen Units gesetzt) → Dienste schreiben nur ins Systemprotokoll, keine gemeinsame `scout.log`.
+  - **P7-05:** `soupsieve` 3.0.3 → 4.1.2 (CVE-2026-126190), nur dieses Paket in beiden Lock-Dateien (`uv pip compile --upgrade-package`).
+- **Review-Ergebnis:** QA **Ablehnung** (B1 hoch: erneutes Anonymisieren entfernte neue Kontakttexte nicht; B2 hoch: neue Auslöser ohne
+  Frist → heute abgeschlossene Besichtigung sofort bereinigt). Korrekturrunde: B1, B2, B4, B5 behoben; B3 (`>=`) ausprobiert und bewusst
+  verworfen – im selben Moment Entstandenes ist schon bereinigt und hätte das Inserat dauerhaft fällig gehalten (bestehender Reimport-Test).
+  Korrekturen nicht erneut von der QA geprüft.
+- **Nächster sinnvoller Schritt:** PR prüfen; danach ist Phase 7 abgeschlossen.
+
 ## CampRCrawlR – Import bis Vertragsentwurf (08.11.2026) · Status: REVIEW
 
 - **Auftrag:** Benutzerfeedback `CampRCrawlR_.txt`, übernommener Codex-Auftrag, beigefügte Repo-ZIP und ausdrücklicher
