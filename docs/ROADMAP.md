@@ -294,7 +294,7 @@ Klarna, Überweisung; F19 später; F20 Freischaltung durch den Betreiber; F21 Er
 
 | ID | Prio | Paket | Agent | Abhängig | Status |
 |---|---|---|---|---|---|
-| P8a-01 | P1 | Mail-Eingang je Mandant: IMAP-Abholung, Plus-Adresse mit geheimem Suffix, nur bekannte Absender, Quarantäne | source-integrations | F16 (nur Betrieb) | TODO |
+| P8a-01 | P1 | Mail-Eingang je Mandant: IMAP-Abholung, Plus-Adresse mit geheimem Suffix, nur bekannte Absender, Quarantäne | source-integrations | F16 (nur Betrieb) | REVIEW (ADR-071; echtes Postfach nicht geprüft) |
 | P8a-02 | P1 | Einrichtungsseite „Eingang“: Adresse, Anleitung je Börse, letzte Mail, Lücken-Warnung, Adresse neu erzeugen | scout-ui-engineer | P8a-01 | TODO |
 | P8a-03 | P2 | mobile.de-Search-API im Pilot mit echtem Händlerzugang je Mandant | source-integrations | Pilotkunde, Bedingungen | BLOCKED (Regel 12) |
 | P8a-04 | P2 | Quellenstatus je Kunde (Eingang je Weg, 7/30 Tage, Lücken) | scout-data-engineer | P8a-01 | TODO |

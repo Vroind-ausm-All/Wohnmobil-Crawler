@@ -319,6 +319,20 @@ datenschutz:
 mandanten:
   ordner: mandanten                # je Mandant ein Unterordner mit mandant.yaml (relativ zum Projektordner)
 
+# Gemeinsames Plattform-Postfach (P8a-01, F3): Suchagenten-Mails aller Mandanten aus EINEM IMAP-Postfach abholen.
+# Jeder Mandant bekommt eine eigene Plus-Adresse eingang+<kennung>.<geheimes-suffix>@… (python scout.py eingang adresse KENNUNG).
+# Zugangsdaten NUR als Umgebungsvariablen (Namen unten), nie hier. Abholen: python scout.py eingang abholen [--einlesen]
+postfach:
+  aktiv: false
+  server: ""                       # z. B. imap.ionos.de (nur IMAP über TLS)
+  port: 993
+  adresse: ""                      # Grundadresse ohne „+“, z. B. eingang@scout.example.de – das Postfach muss Plus-Adressen zustellen
+  ordner: INBOX
+  benutzer_variable: SCOUT_POSTFACH_BENUTZER
+  passwort_variable: SCOUT_POSTFACH_PASSWORT
+  max_mails: 200                   # je Abholung
+  quarantaene_tage: 14             # nicht zuordenbare Mails (daten/postfach-quarantaene/) danach löschen
+
 # --- 7b. Team ---------------------------------------------------
 # Gilt nur, wenn Nutzer angelegt sind (python scout.py nutzer anlegen …). Wer ein Inserat übernimmt, reserviert es für
 # die eingestellte Zeit; danach ist es wieder frei, solange noch kein Kontakt bestätigt wurde.

@@ -1,0 +1,12 @@
+# Holt das Plattform-Postfach alle 10 Minuten ab. Vorbereitet, NICHT automatisch aktiv:
+# nach Freigabe durch den Betreiber: systemctl enable --now wohnmobil-scout-eingang.timer
+[Unit]
+Description=Wohnmobil-Scout Postfach alle 10 Minuten
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=10min
+RandomizedDelaySec=1min
+
+[Install]
+WantedBy=timers.target

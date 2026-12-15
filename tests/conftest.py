@@ -58,7 +58,10 @@ def _speicher_mb() -> float | None:
 
 def _speicher_waechter():
     import threading
-    import time
+
+    # Warten über ein eigenes Event statt time.sleep: Tests ersetzen time.sleep prozessweit (z. B. test_netz.py zählt Pausen) –
+    # der Wächter darf dort weder mitgezählt werden noch ohne Pause kreisen.
+    warten = threading.Event().wait
 
     def pruefe():
         while True:
@@ -80,7 +83,7 @@ def _speicher_waechter():
                     except (OSError, ValueError):
                         pass
                 os._exit(3)
-            time.sleep(0.2)
+            warten(0.2)
 
     if _MAX_MB > 0 and _speicher_mb() is not None:
         threading.Thread(target=pruefe, name="speicher-waechter", daemon=True).start()

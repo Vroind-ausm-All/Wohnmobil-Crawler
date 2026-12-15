@@ -13,3 +13,7 @@ SCOUT_SMTP_PASSWORT=
 
 # WhatsApp Cloud API (config.yaml → whatsapp → token_env), nur wenn genutzt
 SCOUT_WHATSAPP_TOKEN=
+
+# Gemeinsames Plattform-Postfach (P8a-01, config.yaml → postfach), nur Server mit Mandanten
+SCOUT_POSTFACH_BENUTZER=
+SCOUT_POSTFACH_PASSWORT=
