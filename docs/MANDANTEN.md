@@ -56,6 +56,11 @@ Alle Mandanten teilen ein Plattform-Postfach; jeder bekommt eine eigene Eingangs
 (`python scout.py eingang adresse KENNUNG`). Abholen und je Mandant einlesen: `python scout.py eingang abholen --einlesen` bzw. der Timer
 `wohnmobil-scout-eingang.timer`. Einrichtung: `docs/SERVERBETRIEB.md`, Abschnitt 11. `postfach` ist in `mandant.yaml` verboten.
 
+In der App des Mandanten zeigt die Seite **„Eingang“** (`/eingang`, Knopf in der Ankaufsliste und auf der Statusseite, P8a-02/-04) die
+Adresse mit Anleitung je Börse, „letzte Suchagent-Mail am …“, eine Warnung nach `postfach.warnung_tage` Tagen ohne Mail, nicht erkannte
+Mails (z. B. den Bestätigungscode der Weiterleitung) und den Quellenstatus je Weg (Mail, Upload, API) für 7/30 Tage. Adresse anlegen:
+Inhaber oder Mitarbeiter; neu erzeugen (alte sofort ungültig): nur der Inhaber. ADR-072.
+
 ## Grenzen und offene Punkte
 
 * Ein Prozess bedient alle Mandanten; jeder Mandant hat eigene Sperre und eigene Verbindung, aber Threads und Live-Grenzen

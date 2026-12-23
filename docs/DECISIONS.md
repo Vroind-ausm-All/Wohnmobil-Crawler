@@ -1644,5 +1644,30 @@ Format: Kontext · Entscheidung · Alternativen · Folgen. Status: **gilt**, **v
   Mandanten-Datenbank (Schema-Migration nur dafür; mit `plattform.sqlite` in P8b-02 neu bewerten).
 * **Folgen / offen:** Ob das Postfach beim gewählten Anbieter (voraussichtlich IONOS, F16) Plus-Adressen zustellt und welche Zustellköpfe
   es setzt, ist **nicht geprüft**. Manuell weitergeleitete Mails (Absender = Kunde) werden nicht eingelesen – nur automatische
-  Weiterleitung. Anzeige der Adresse in der App: P8a-02.
+  Weiterleitung. Anzeige der Adresse in der App: P8a-02 (ADR-072).
 
+## ADR-072 – Seite „Eingang“ und Quellenstatus je Kunde: Stand als Datei, Zahlen aus dem Laufprotokoll · angenommen (23.12.2026)
+
+* **Kontext:** P8a-02/P8a-04. Kunden richten den Mail-Eingang selbst ein (Suchagent + Weiterleitung) und müssen sehen, ob er läuft.
+  Die Zustellung geschieht im Postfach-Prozess der Plattform (Timer), nicht in der App des Mandanten.
+* **Entscheidung:**
+  1. **Stand je Mandant als Datei** `mandanten/<k>/daten/eingang-stand.json` (600, atomar): `postfach.abholen` vermerkt nach jeder neuen
+     Zustellung „letzte Mail“ und – nur bei erkanntem Absender – „letzte Suchagent-Mail“. Keine Schema-Migration, kein Schreiben des
+     Postfach-Prozesses in die Mandanten-Datenbank (die App hält sie offen). Ein Schreibfehler wird protokolliert, die Mail ist schon abgelegt.
+  2. **Warnung** „seit n Tagen keine Suchagent-Mail“ ab `postfach.warnung_tage` (Standard 3, 1–60); ohne je eine Mail zählt ab dem
+     Anlegen der Adresse, ohne Adresse keine Warnung.
+  3. **Adresse:** GET legt nichts an. Erstes Anlegen per POST darf jedes Teammitglied (Inhaber, Mitarbeiter); **neu erzeugen nur der
+     Inhaber** mit ausdrücklicher Bestätigung – die alte gilt sofort nicht mehr (ADR-071). Beides läuft durch das Audit-Protokoll.
+  4. **Nicht erkannte Mails** (z. B. Bestätigungscode einer Gmail-Weiterleitung): die neuesten 10 aus `import/email/nicht_erkannt/` mit
+     Ablagezeit, Absender-**Domain**, Betreff (≤ 200 Zeichen) und Textauszug (≤ 400 Zeichen) – geparst mit den Grenzen des Mail-Imports,
+     als Text ausgegeben (keine Links, kein HTML). Lesen wird im Audit festgehalten (kann Personendaten enthalten).
+  5. **Quellenstatus je Weg** aus dem Laufprotokoll des Mandanten: Mail = `mails`, Upload = `seiten`/`dateiupload`/`text`, API =
+     `suchlauf` (Abruf über freigegebene Schnittstellen/Feeds). Vorgänge und neue Inserate für 7 und 30 Tage (Kalendertage einschließlich
+     heute); als Eingang zählen nur Vorgänge ohne Fehler, fehlgeschlagene getrennt (Hinweis, wenn 7 Tage nur Fehlschläge), laufende gar nicht. Hinweis bei Lücke (30 Tage ja, 7 Tage nein) bzw. wenn eine Adresse existiert, aber 30 Tage
+     kein Mail-Eingang kam. Die Trennung der Mandanten ergibt sich aus der eigenen Datenbank je Mandant (ADR-033).
+  6. Seite und API nur für Inhaber und Mitarbeiter; Standort-/Händlerzugänge erreichen sie nicht (Positivliste).
+* **Folgen / offen:** Im Einzelplatzbetrieb zeigt die Seite Hinweis, nicht erkannte Mails und Quellenstatus, aber keine Adresse.
+  Die Anleitungen je Börse sind bewusst allgemein (Menüs ändern sich) und **nicht gegen die aktuellen Oberflächen geprüft**.
+  Der Einrichtungsassistent (P8b-06) verweist später auf diese Seite. Postfach und App sind getrennte Prozesse: Läuft beim Neu-Erzeugen
+  gerade eine Abholung, stellt sie Mails an die alte Adresse in diesem Lauf noch zu (sie liest die Suffixe zu Beginn) – danach nicht mehr.
+  Nicht erkannte Mails werden je Datei nur bis 64 kB gelesen (die Seite läuft unter der Datenbanksperre des Mandanten).

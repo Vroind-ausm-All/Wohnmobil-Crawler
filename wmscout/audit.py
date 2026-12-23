@@ -29,6 +29,7 @@ _LESEN = (
     (re.compile(r"/api/audit"), "audit"),
     (re.compile(r"/api/verhandlung/([\w-]+)"), "anzeige"),     # Antworten und Notizen können Namen/Telefon enthalten (P6-03b)
     (re.compile(r"/api/kontakte/([\w-]+)"), "anzeige"),         # Kontakttexte (P7-01, QA B4)
+    (re.compile(r"/(?:api/)?eingang"), "eingang"),              # nicht erkannte Mails: Betreff und Auszug (P8a-02)
     (re.compile(r"/api/fahrzeug/([\w-]+)"), "anzeige"),         # Fahrzeugdetail mit Notiz, Kontakten und Verhandlung (nach anfrage-…)
 )
 _OBJEKT = re.compile(r"/(verkaufsanfrage|besichtigung|ankauf|auktion|anzeige|bearbeitung|nutzer|standorte|kalkulation|dubletten|kontakt|suchprofil"

@@ -332,6 +332,7 @@ postfach:
   passwort_variable: SCOUT_POSTFACH_PASSWORT
   max_mails: 200                   # je Abholung
   quarantaene_tage: 14             # nicht zuordenbare Mails (daten/postfach-quarantaene/) danach löschen
+  warnung_tage: 3                  # Seite „Eingang“: Warnung, wenn so viele Tage keine Suchagent-Mail kam (1–60)
 
 # --- 7b. Team ---------------------------------------------------
 # Gilt nur, wenn Nutzer angelegt sind (python scout.py nutzer anlegen …). Wer ein Inserat übernimmt, reserviert es für

@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#24524a">
+<link rel="icon" href="/static/icon-192.png">
+<title>Eingang – {{ firma }}</title>
+<link rel="stylesheet" href="/static/mobil.css">
+<style>
+main{max-width:1000px;margin:0 auto;padding:16px}
+nav.oben{display:flex;gap:12px;justify-content:flex-end;font-size:14px;flex-wrap:wrap}
+.adresse{font-size:18px;word-break:break-all;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-family:monospace}
+.warnung{border:1px solid var(--rot);border-radius:8px;padding:8px 12px;margin:8px 0}
+.anleitung{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+.anleitung section{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--card)}
+.anleitung ol{margin:6px 0 0;padding-left:20px} .anleitung li{margin:4px 0}
+.tabelle{overflow-x:auto} table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+td.z{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.auszug{font-size:13px;color:var(--leise,#666);word-break:break-word}
+</style>
+</head>
+<body>
+<main>
+  {# Einrichtung „Eingang“ (P8a-02) und Quellenstatus (P8a-04), ADR-072 – Inhaber und Mitarbeiter #}
+  {% macro zeit(iso) %}{% if iso %}{{ iso[8:10] }}.{{ iso[5:7] }}.{{ iso[0:4] }} {{ iso[11:16] }}{% else %}–{% endif %}{% endmacro %}
+  <nav class="oben"><a href="/">Ankaufsliste</a><a href="/status">Status</a><a href="/abdeckung">Abdeckung &amp; Suchlücken</a></nav>
+  <h1>Eingang</h1>
+  <p class="leise">So kommen Suchbenachrichtigungen der Börsen automatisch in Ihre Ankaufsliste: Suchagent bei der Börse anlegen, Benachrichtigungen
+    an Ihre persönliche Eingangsadresse weiterleiten – fertig. Es wird nichts bei den Börsen abgerufen und niemand angeschrieben.</p>
+
+  <h2>Ihre Eingangsadresse</h2>
+  {% if m.hinweis %}
+    <p class="warnung" id="hinweis">{{ m.hinweis }}</p>
+  {% elif m.adresse %}
+    <p class="adresse" id="adresse">{{ m.adresse }}</p>
+    <p><button type="button" id="kopieren">Adresse kopieren</button>
+      {% if m.darf_neu %}<button type="button" id="neu">Adresse neu erzeugen …</button>{% endif %}</p>
+    {% if not m.postfach_aktiv %}<p class="warnung" id="aus">Das Plattform-Postfach ist noch ausgeschaltet – Mails an diese Adresse werden
+      erst abgeholt, wenn der Betreiber es einschaltet.</p>{% endif %}
+    <p id="stand">Letzte Suchagent-Mail: <b>{{ zeit(m.stand.letzte_suchagent) }}</b> · letzte Mail überhaupt: {{ zeit(m.stand.letzte_mail) }}
+      · Adresse angelegt: {{ zeit(m.stand.adresse_seit) }}</p>
+    {% if m.warnung %}<p class="warnung" id="warnung">{% if m.warnung.nie %}Seit dem Anlegen der Adresse ({{ m.warnung.tage }} Tage) ist noch keine
+      Suchagent-Mail angekommen.{% else %}Seit {{ m.warnung.tage }} Tagen ist keine Suchagent-Mail angekommen.{% endif %}
+      Suchagent und Weiterleitung prüfen (Anleitung unten).</p>{% endif %}
+    {% if m.darf_neu %}<p class="leise">Neu erzeugen nur, wenn die Adresse in falsche Hände geraten ist: Die bisherige gilt sofort nicht mehr,
+      alle Weiterleitungen müssen geändert werden.</p>{% endif %}
+  {% else %}
+    <p>Noch keine Eingangsadresse angelegt.</p>
+    <p><button type="button" id="anlegen">Eingangsadresse anlegen</button></p>
+  {% endif %}
+  <p id="meldung" role="status"></p>
+
+  <h2>Anleitung je Börse</h2>
+  <div class="anleitung">
+    {% for a in m.anleitungen %}<section data-boerse="{{ a.name }}"><h3>{{ a.name }}: Suchagent anlegen</h3>
+      <ol>{% for s in a.schritte %}<li>{{ s }}</li>{% endfor %}</ol>
+      <p class="leise">Absender der Benachrichtigungen: …@{{ a.absender }}</p></section>{% endfor %}
+  </div>
+  <h3>Weiterleitung einrichten</h3>
+  <div class="anleitung">
+    {% for a in m.weiterleitung %}<section><h3>{{ a.name }}</h3><ol>{% for s in a.schritte %}<li>{{ s }}</li>{% endfor %}</ol></section>{% endfor %}
+  </div>
+  <p class="leise">{{ m.datenschutz }}</p>
+
+  <h2>Nicht erkannte Mails</h2>
+  <p class="leise">Hier erscheinen z. B. Bestätigungsmails Ihres Mailanbieters für die Weiterleitung. Nur zur Ansicht – Links bitte nur öffnen,
+    wenn Sie die Weiterleitung gerade selbst eingerichtet haben.</p>
+  {% if m.nicht_erkannt %}
+  <div class="tabelle"><table id="nicht-erkannt">
+    <tr><th>Abgelegt</th><th>Absender</th><th>Betreff und Auszug</th></tr>
+    {% for n in m.nicht_erkannt %}<tr><td>{{ zeit(n.zeit) }}</td><td>{{ n.absender or '–' }}</td>
+      <td>{% if n.hinweis %}<i>{{ n.hinweis }}</i>{% else %}<b>{{ n.betreff or '(ohne Betreff)' }}</b>
+        {% if n.auszug %}<div class="auszug">{{ n.auszug }}</div>{% endif %}{% endif %}</td></tr>{% endfor %}
+  </table></div>
+  {% else %}<p class="leise" id="keine-nicht-erkannt">Keine.</p>{% endif %}
+
+  <h2>Quellenstatus</h2>
+  <p class="leise">Eingang je Weg in Ihrem Konto (aus dem Laufprotokoll): Vorgänge ohne Fehler und neue Inserate, fehlgeschlagene getrennt; Zeitraum einschließlich heute.</p>
+  <div class="tabelle"><table id="quellen">
+    <tr><th>Weg</th><th class="z">Vorgänge 7 Tage</th><th class="z">neu 7 Tage</th><th class="z">Vorgänge 30 Tage</th><th class="z">neu 30 Tage</th>
+      <th class="z">fehlgeschlagen 30 Tage</th><th>Letzter Vorgang ohne Fehler</th><th>Hinweis</th></tr>
+    {% for weg, q in m.quellen.items() %}<tr data-weg="{{ weg }}"><td>{{ q.name }}</td>
+      <td class="z">{{ q.tage['7'].vorgaenge }}</td><td class="z">{{ q.tage['7'].neu }}</td>
+      <td class="z">{{ q.tage['30'].vorgaenge }}</td><td class="z">{{ q.tage['30'].neu }}</td>
+      <td class="z">{{ q.tage['30'].fehlgeschlagen }}</td><td>{{ zeit(q.letzte) }}</td><td>{{ q.hinweis or '' }}</td></tr>{% endfor %}
+  </table></div>
+</main>
+<script>
+(function(){
+  var TOKEN = {{ token|tojson }};
+  var meldung = document.getElementById('meldung');
+  function senden(d){
+    return fetch('/api/eingang/adresse', {method:'POST', credentials:'same-origin',
+      headers:{'Content-Type':'application/json', 'X-Scout-Token':TOKEN}, body:JSON.stringify(d)}).then(function(r){
+      if(r.status === 401){ location.href = '/login?weiter=%2Feingang'; throw new Error('Bitte anmelden'); }
+      return r.json().catch(function(){ return {}; }).then(function(x){ if(!r.ok){ throw new Error(x.fehler || ('Fehler ' + r.status)); } return x; });
+    }).then(function(){ location.reload(); }, function(e){ meldung.textContent = e.message; });
+  }
+  var b = document.getElementById('anlegen');
+  if(b){ b.addEventListener('click', function(){ senden({neu:false}); }); }
+  b = document.getElementById('neu');
+  if(b){ b.addEventListener('click', function(){
+    if(confirm('Neue Eingangsadresse erzeugen? Die bisherige gilt sofort nicht mehr – alle Weiterleitungen müssen geändert werden.')){
+      senden({neu:true, bestaetigt:true});
+    }
+  }); }
+  b = document.getElementById('kopieren');
+  if(b){ b.addEventListener('click', function(){
+    var t = document.getElementById('adresse').textContent.trim();
+    (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function(){ meldung.textContent = 'Adresse kopiert.'; },
+      function(){ meldung.textContent = 'Bitte die Adresse markieren und kopieren.'; });
+  }); }
+})();
+</script>
+</body>
+</html>

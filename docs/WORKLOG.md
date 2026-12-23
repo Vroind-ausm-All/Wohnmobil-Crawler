@@ -6,6 +6,24 @@ Wert „–“.
 
 ---
 
+## P8a-02 / P8a-04 – Seite „Eingang“ und Quellenstatus je Kunde (23.12.2026) · Status: REVIEW
+
+- **Auftrag:** Betreiber 23.12.2026: „Arbeite bitte das nächste große Arbeitspaket aus und erstelle einen PR auf Github“ – Rest von Phase 8a
+  (P8a-03 bleibt BLOCKED).
+- **Umsetzung:** `wmscout/eingang/einrichtung.py` (Stand, Warnung, nicht erkannte Mails, Quellenstatus je Weg, Anleitungen); App:
+  `/eingang`, `/api/eingang`, `POST /api/eingang/adresse` (anlegen: Inhaber/Mitarbeiter; neu erzeugen: nur Inhaber mit Bestätigung);
+  `vorlagen/eingang.html`, Links in Ankaufsliste und Statusseite; `postfach.abholen` vermerkt „letzte Mail“ je Mandant
+  (`daten/eingang-stand.json`); Audit für Lesen der Seite; Auslöser „Plattform-Postfach“ im Laufprotokoll; `postfach.warnung_tage`. ADR-072.
+- **QA (qa-security-reviewer):** Freigabe mit Auflagen, keine kritischen Befunde. Behoben: M1 präparierte HTML-Mails blockierten die Seite
+  unter der Datenbanksperre (jetzt 64 kB je Mail, linearer Skript-Filter, Laufzeittest), M2 fehlgeschlagene Läufe zählten als Eingang
+  (jetzt getrennt, eigener Hinweis), N1 Schreibfehler → verständliche 500-Meldung, N2 Stand auch nach Abbruch vermerkt, N3 dokumentiert;
+  ergänzte Tests: Händlerzugang per HTTP 403, CSRF, große Datei, Ziel ohne Mandantenordner.
+- **Tests:** `tests/test_eingang_einrichtung.py` (14) – siehe TEST-REPORT.
+- **Nicht geprüft:** echtes Postfach, Darstellung im Browser (Kopieren, Bestätigungsdialog), Anleitungstexte gegen die aktuellen
+  Oberflächen der Börsen und Mailanbieter, Windows-Lauf (erst in der CI).
+
+---
+
 ## P8a-01 – Mail-Eingang über gemeinsames Plattform-Postfach (14.12.2026) · Status: REVIEW
 
 - **Auftrag:** Phase 8a nach den Entscheidungen des Betreibers vom 14.12.2026 (F3 gemeinsames Postfach).

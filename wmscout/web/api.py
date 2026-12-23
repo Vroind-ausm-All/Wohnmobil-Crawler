@@ -54,6 +54,9 @@ from .. import kontakte
 from .. import suchprofile as sp
 from .. import laufprotokoll as lp
 from .. import abdeckung
+from .. import mandanten
+from ..eingang import einrichtung, postfach
+from ..eingang.email import mail_ordner as mail_ablage
 from .. import kennzahlen
 from ..bewertung.deal_score import einstellungen as deal_einstellungen
 from ..bewertung.sortierung import MODI as SORTIER_MODI, schluessel as sortierschluessel
@@ -684,6 +687,12 @@ class Anfrage:
                                        (lp.OK,)).fetchone()
             return self.json(200, {**lp.uebersicht(k.db, k.cfg), "suchlauf": k.suchlauf.stand,
                                    "letzter_erfolgreicher_import": letzter[0] if letzter else None})
+        if p in ("/eingang", "/api/eingang"):              # Einrichtung „Eingang“ und Quellenstatus (P8a-02/-04): Inhaber und Mitarbeiter
+            self.nur_team_eingang()
+            erg = self.eingang_daten()
+            if p == "/api/eingang":
+                return self.json(200, erg)
+            return self.html(k.env.get_template("eingang.html").render(firma=k.cfg["anschreiben"]["firma"], token=k.token, m=erg))
         if p in ("/api/abdeckung", "/abdeckung"):           # Abdeckung und Suchlücken (P4-05): nur lesen, ohne Personendaten
             try:
                 tage = abdeckung.tage_aus((self.query.get("tage") or [""])[0], abdeckung.MAX_TAGE_APP)
@@ -996,6 +1005,76 @@ class Anfrage:
                 erg["kalkulation_id"] = k.deal.speichern(*kalkulation, anlass="gebot", anfrage_id=anfrage_id, auktion_id=auktion_id,
                                                          gebot_id=erg["gebot_id"], standort_id=standort, nutzer_id=self.nutzer["id"])
         return erg
+
+    # ----- Einrichtung „Eingang“ und Quellenstatus (P8a-02, P8a-04, ADR-072)
+    def nur_team_eingang(self):
+        if self.nutzer.get("rolle") not in TEXT_IMPORT_ROLLEN:
+            raise Antwort(403, "Nur für Inhaber und Mitarbeiter", grund="recht")
+
+    def _eingang_ort(self) -> tuple[str, Path, postfach.Einstellungen]:
+        """Kennung, Mandantenordner und Postfach-Einstellungen – ``Antwort(409)``, wenn es (hier) keine Eingangsadresse geben kann."""
+        k = self.k
+        kennung = (k.cfg.get("mandant") or {}).get("kennung")
+        if not kennung:
+            raise Antwort(409, "Die persönliche Eingangsadresse gibt es nur im Mandantenbetrieb (Plattform)")
+        try:
+            e = postfach.einstellungen(k.cfg)
+        except postfach.PostfachFehler as ex:
+            raise Antwort(409, str(ex)) from ex
+        if not (e.lokal and e.domain):
+            raise Antwort(409, "Das Plattform-Postfach ist noch nicht eingerichtet (config.yaml → postfach → adresse) – bitte den Betreiber fragen")
+        return kennung, mandanten.ordner(k.cfg, k.basis, kennung), e
+
+    def eingang_daten(self) -> dict:
+        k, jetzt = self.k, datetime.now()
+        erg = {"adresse": None, "postfach_aktiv": False, "hinweis": None, "stand": {}, "warnung": None, "warnung_tage": None,
+               "darf_neu": self.nutzer.get("rolle") == "inhaber", "anleitungen": einrichtung.ANLEITUNGEN,
+               "weiterleitung": einrichtung.WEITERLEITUNG, "datenschutz": einrichtung.HINWEIS_DATENSCHUTZ}
+        mail_erwartet = False
+        try:
+            kennung, ordner, e = self._eingang_ort()
+            erg["postfach_aktiv"], erg["warnung_tage"] = e.aktiv, einrichtung.warnung_tage(k.cfg)
+            suffix = postfach.suffix_lesen(ordner)
+            stand = einrichtung.stand_lesen(ordner)
+            if suffix:
+                erg["adresse"] = postfach.adresse(e, kennung, suffix)
+                erg["warnung"] = einrichtung.warnung(stand, jetzt, erg["warnung_tage"])
+                mail_erwartet = True
+            erg["stand"] = {x: (v.isoformat(timespec="minutes") if v else None) for x, v in stand.items()}
+        except Antwort as ex:
+            erg["hinweis"] = ex.fehler
+        except ValueError as ex:                          # PostfachFehler (Adresse zu lang), warnung_tage falsch
+            erg["hinweis"] = str(ex)
+        erg["nicht_erkannt"] = einrichtung.nicht_erkannte_mails(mail_ablage(k.cfg, k.basis))
+        laeufe = lp.Laufprotokoll(k.db).letzte(None, seit=jetzt - timedelta(days=max(einrichtung.ZEITRAEUME) + 1))
+        erg["quellen"] = einrichtung.quellenstatus(laeufe, jetzt, mail_erwartet)
+        return erg
+
+    def eingang_adresse(self, daten: dict) -> dict:
+        """``{"neu": false}`` legt die Adresse an, falls noch keine da ist (Inhaber, Mitarbeiter). ``{"neu": true, "bestaetigt": true}``
+        erzeugt eine neue – die alte gilt sofort nicht mehr (nur der Inhaber). Änderungen landen im Audit-Protokoll (POST)."""
+        self.nur_team_eingang()
+        kennung, ordner, e = self._eingang_ort()
+        neu = daten.get("neu") is True
+        if neu:
+            self.nur_inhaber()
+            if daten.get("bestaetigt") is not True:
+                raise Antwort(400, "Die bisherige Adresse wird sofort ungültig – Weiterleitungen müssen geändert werden. Bestätigung fehlt "
+                                   "(bestaetigt: true)")
+        elif postfach.suffix_lesen(ordner):
+            raise Antwort(409, "Eine Eingangsadresse ist schon angelegt – neu erzeugen kann nur der Inhaber")
+        try:
+            adresse = postfach.adresse(e, kennung, "a" * postfach.SUFFIX_LAENGE)        # Länge prüfen, bevor etwas geschrieben wird
+            adresse = postfach.adresse(e, kennung, postfach.suffix_erzeugen(ordner, neu=neu))
+        except postfach.PostfachFehler as ex:
+            raise Antwort(409, str(ex)) from ex
+        except OSError as ex:                             # Platte voll, Rechte (QA N1)
+            log.error("Eingangsadresse für %s nicht gespeichert: %s", kennung, type(ex).__name__)
+            raise Antwort(500, "Die Adresse konnte nicht gespeichert werden – bitte den Betreiber informieren") from ex
+        self.audit_objekt = "eingang:adresse"
+        log.info("Eingangsadresse %s für Mandant %s durch %s", "neu erzeugt" if neu else "angelegt", kennung,
+                 (self.nutzer or {}).get("name") or "Einzelplatz")
+        return {"adresse": adresse, "neu": neu}
 
     # ----- Händlerportal (Phase C)
     def nur_inhaber(self):
@@ -1458,6 +1537,8 @@ class Anfrage:
                 raise Antwort(404, str(fehler)) from fehler
             kid = k.deal.speichern(e, erg, anlass="gespeichert", anfrage_id=int(m.group(1)), standort_id=standort, nutzer_id=self.nutzer["id"])
             return self.json(200, {"id": kid})
+        if p == "/api/eingang/adresse":                    # P8a-02: Eingangsadresse anlegen (Team) bzw. neu erzeugen (nur Inhaber, alte wird ungültig)
+            return self.json(200, self.eingang_adresse(daten))
         if p == "/api/datenschutz/ausfuehren":              # F10: fällige Daten anonymisieren/löschen (vorher Sicherung), nur der Inhaber
             if self.team_aktiv:
                 self.nur_inhaber()
