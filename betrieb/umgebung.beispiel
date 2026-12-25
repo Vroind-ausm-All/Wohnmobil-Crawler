@@ -17,3 +17,7 @@ SCOUT_WHATSAPP_TOKEN=
 # Gemeinsames Plattform-Postfach (P8a-01, config.yaml → postfach), nur Server mit Mandanten
 SCOUT_POSTFACH_BENUTZER=
 SCOUT_POSTFACH_PASSWORT=
+
+# Konto-Mails (P8b-01, config.yaml → konto_mails), nur wenn genutzt
+SCOUT_KONTOMAIL_BENUTZER=
+SCOUT_KONTOMAIL_PASSWORT=

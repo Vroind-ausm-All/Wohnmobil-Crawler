@@ -29,7 +29,7 @@ from .sicherung import sicherung_ordner
 from .team import lade_team_sicht
 from .web.api import Kontext, bearbeite
 from .web.sicherheit import SICHERHEITS_KOPF
-from . import bewertungsverlauf, datenrechte, mandanten
+from . import bewertungsverlauf, datenrechte, kontomail, mandanten
 from .sicherung import sicherung_ordner as _sicherung_ordner
 
 log = logging.getLogger("scout")
@@ -271,6 +271,7 @@ def starte_mandanten(grund_cfg: dict, basis: Path, port: int | None = None, loka
         print(f"  {kennung:<16} {k.cfg['mandant']['name']:<28} {', '.join(sorted(mandanten.hosts(k.cfg)))}"
               + (f"  · Auto-Suche alle {auto.stunden:g} h" if auto.stunden > 0 else ""))
         auto.starte()
+    kontomail.Versand(grund_cfg, basis).starte()                # nur bei konto_mails.aktiv (P8b-01)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -295,6 +296,7 @@ def starte(cfg: dict, db: Datenbank, basis: Path, port: int | None = None, brows
     if auto.stunden > 0:
         print(f"Automatische Suche alle {auto.stunden:g} Stunden zwischen {auto.von} und {auto.bis} Uhr.")
     auto.starte()
+    kontomail.Versand(cfg, basis).starte()                      # nur bei konto_mails.aktiv (P8b-01)
     if browser:
         threading.Timer(0.6, webbrowser.open, args=(url,)).start()
     try:

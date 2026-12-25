@@ -4,6 +4,20 @@ Nur tatsächlich ausgeführte Prüfungen. Nicht Ausgeführtes steht unter „nic
 
 ---
 
+## P8b-01 – Konto-Mails (25.12.2026) · REVIEW
+
+| Prüfung | Ergebnis |
+|---|---|
+| Vollsuite `pytest -q` (Linux, Python 3.13), nach den QA-Korrekturen | 2871 passed (8:40 min) |
+| `tests/test_kontomail.py` (Fake-SMTP: Vorlagen, Einschleusung, Wiederholung, Sperre, Parallelität, Grenzen, TLS-Ablauf, Einladung, CLI) | 33 passed (in Vollsuite) |
+| `ruff check .` | grün |
+| QA-Review (qa-security-reviewer) | Freigabe mit Auflagen; M1–M4, N1–N6 behoben, Korrekturen nicht erneut durch QA geprüft |
+| Echter SMTP-Server, Zustellung, SPF/DKIM/DMARC | **nicht geprüft** |
+| E-Mail-Feld im Browser, `systemd-run`-Befehl der Anleitung | **nicht geprüft** |
+| Windows | **nicht geprüft** (CI nach dem Push) |
+
+---
+
 ## P8a-02 / P8a-04 – Seite „Eingang“, Quellenstatus (23.12.2026) · REVIEW
 
 | Prüfung | Ergebnis |

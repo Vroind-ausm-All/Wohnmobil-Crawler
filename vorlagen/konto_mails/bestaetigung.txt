@@ -1,0 +1,11 @@
+Betreff: Bitte bestätigen Sie Ihre E-Mail-Adresse
+Hallo {{ name }},
+
+für {{ firma }} wurde mit dieser E-Mail-Adresse ein Konto beim Wohnmobil-Scout beantragt.
+
+Bitte bestätigen Sie die Adresse über diesen Link:
+{{ link }}
+
+Der Link gilt 24 Stunden. Haben Sie kein Konto beantragt, löschen Sie diese Mail einfach – ohne Bestätigung wird nichts angelegt.
+
+Diese Mail wurde automatisch versendet.

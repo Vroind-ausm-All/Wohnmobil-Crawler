@@ -20,7 +20,7 @@ from .schalter import pruefe_eingaenge
 ORDNER = "mandanten"
 KENNUNG = re.compile(r"[a-z0-9][a-z0-9-]{1,30}")
 # Diese Abschnitte bestimmt das Programm je Mandant – in mandant.yaml verboten
-GESPERRT = ("ausgabe", "sicherung", "import", "mandant", "mandanten", "postfach")
+GESPERRT = ("ausgabe", "sicherung", "import", "mandant", "mandanten", "postfach", "konto_mails")
 # Nie von config.yaml erben: Adresse/Hostnamen und Versandwege (sonst sendete ein Mandant über das Konto der Hauptfirma)
 NICHT_ERBEN_APP = ("oeffentliche_url", "erlaubte_hosts")
 AUS_OHNE_EIGENE_ANGABE = ("whatsapp", "email")

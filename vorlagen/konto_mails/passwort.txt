@@ -1,0 +1,11 @@
+Betreff: Passwort zurücksetzen
+Hallo {{ name }},
+
+für Ihren Zugang zum Wohnmobil-Scout wurde ein neues Passwort angefordert.
+
+Über diesen Link legen Sie es fest:
+{{ link }}
+
+Der Link gilt eine Stunde und nur einmal. Haben Sie das nicht angefordert, löschen Sie diese Mail einfach – Ihr Passwort bleibt unverändert.
+
+Diese Mail wurde automatisch versendet.

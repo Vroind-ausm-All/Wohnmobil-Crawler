@@ -198,6 +198,30 @@ Weiterleitung) liegen beim Mandanten in `import/email/nicht_erkannt/`. Abgeholte
 abgelegt werden konnte, bleibt dort und wird beim nächsten Lauf erneut versucht. Mails über 5 MB bleiben ungelesen im Postfach
 (Meldung „zu groß“ im Protokoll) – von Hand löschen. Eine bekannt gewordene Eingangsadresse neu erzeugen (Absender ist fälschbar, ADR-071).
 
+## 12. Konto-Mails
+
+Einladungen, später E-Mail-Bestätigung und „Passwort vergessen“ (P8b-01, ADR-073). Der Versand ist aus, bis der Betreiber einen
+Mailanbieter wählt (F17). Verkäufer werden darüber nie angeschrieben.
+
+1. Beim Mailanbieter ein eigenes Postfach für den Absender anlegen (z. B. `konto@scout.example.de`) und einen AV-Vertrag abschließen.
+2. DNS der Absender-Domain, Werte jeweils vom Anbieter:
+   * **SPF:** ein TXT-Eintrag auf der Domain, z. B. `v=spf1 include:[ANBIETER] -all`. Es darf nur **einen** SPF-Eintrag geben.
+   * **DKIM:** beim Anbieter einschalten und den genannten Eintrag `[selektor]._domainkey` anlegen.
+   * **DMARC:** TXT-Eintrag `_dmarc`, zuerst `v=DMARC1; p=none; rua=mailto:[POSTFACH]`; stehen SPF und DKIM dauerhaft auf „pass“,
+     auf `p=quarantine` und später `p=reject` verschärfen.
+3. `config.local.yaml → konto_mails`: `aktiv: true`, `server`, `port`, `sicherheit` (`starttls` oder `ssl`), `absender`. Zugangsdaten nur in
+   `/etc/wohnmobil-scout/umgebung`: `SCOUT_KONTOMAIL_BENUTZER`, `SCOUT_KONTOMAIL_PASSWORT`.
+4. Testmail – die Variablen müssen dafür gesetzt sein; ein Befehl als `scout` sieht die Datei des Dienstes nicht, deshalb über systemd:
+   `systemd-run --pipe --wait -p User=scout -p WorkingDirectory=/opt/wohnmobil-scout -p EnvironmentFile=/etc/wohnmobil-scout/umgebung
+   /opt/wohnmobil-scout/.venv/bin/python scout.py kontomail test --an NAME@…`. In den Kopfzeilen der Mail SPF, DKIM und DMARC prüfen.
+5. App neu starten. Zustand: `sudo -u scout .venv/bin/python scout.py kontomail status` (Anzahlen und Fehlerart, keine Adressen).
+
+Die App versendet im Hintergrund; ist der Mailserver nicht erreichbar, wird nach 1, 5, 15, 60 und 240 Minuten erneut versucht, aber nie über
+die Gültigkeit des Links hinaus. Bricht der Dienst genau während des Versands ab oder ist
+die Warteschlange danach länger gesperrt, kann eine Mail doppelt ankommen. Wird der Versand ausgeschaltet, leert der nächste App-Start
+die Warteschlange. Fehlen die Zugangsdaten, steht das beim Start im Protokoll und in `kontomail status`.
+`daten/konto-mails.sqlite` enthält bis zum Versand Einmal-Links und gehört nicht in Sicherungen.
+
 ## Nicht geprüft
 
 Die Vorlagen sind nicht auf einem echten Server getestet. Geprüft ist nur die Syntax der systemd-Dateien (`systemd-analyze verify`,
