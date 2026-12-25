@@ -30,6 +30,7 @@ from email.parser import BytesHeaderParser
 from email.utils import getaddresses
 from pathlib import Path
 
+from .einrichtung import stand_merken
 from .email import PARSER, UNTERORDNER
 from .email.nachricht import MAX_BYTES, MAX_KOPF, MailFehler, zerlege
 from .seiten import import_ordner
@@ -217,6 +218,7 @@ class Mandantenziel:
     kennung: str
     suffix: str
     mail_ordner: Path           # import/email/ des Mandanten
+    ordner: Path | None = None  # Mandantenordner – dort vermerkt die Zustellung „letzte Mail am …“ (P8a-02)
 
 
 def ziele(grund_cfg: dict, basis: Path) -> dict[str, Mandantenziel]:
@@ -231,7 +233,7 @@ def ziele(grund_cfg: dict, basis: Path) -> dict[str, Mandantenziel]:
             log.warning("Postfach: Mandant %s übersprungen (%s)", k, type(ex).__name__)
             continue
         if suffix:
-            erg[k] = Mandantenziel(k, suffix, import_ordner(m, basis) / UNTERORDNER)
+            erg[k] = Mandantenziel(k, suffix, import_ordner(m, basis) / UNTERORDNER, mandanten.ordner(grund_cfg, basis, k))
     return erg
 
 
@@ -280,48 +282,56 @@ def abholen(imap, e: Einstellungen, ziel: dict[str, Mandantenziel], quarantaene:
         raise PostfachFehler("Postfach: Suche fehlgeschlagen")
     uids = (daten[0] or b"").split()[: e.max_mails * MAX_VERSUCHE_FAKTOR] if daten else []
     geloescht = erledigt = 0
-    for uid in uids:
-        if erledigt >= e.max_mails:
-            break
-        try:
-            typ, d = imap.uid("FETCH", uid, "(RFC822.SIZE)")
-            groesse = _groesse(d) if typ == "OK" else None
-            if groesse is None:
-                raise PostfachFehler("Größe unbekannt")
-            if groesse > MAX_BYTES:                       # nicht herunterladen, nicht löschen; der Mail-Import würde sie ohnehin ablehnen
-                stat["zu_gross"] += 1
-                log.warning("Postfach: Mail %s zu groß (%d Byte) – bleibt ungelesen im Postfach", uid.decode(errors="replace"), groesse)
-                continue
-            typ, d = imap.uid("FETCH", uid, "(BODY.PEEK[])")
-            roh = _antwort_bytes(d) if typ == "OK" else None
-            if roh is None:
-                raise PostfachFehler("Inhalt nicht lesbar")
-            stat["abgeholt"] += 1
-            kennung, grund = zuordnen(roh, e, suffixe)
-            if kennung is None:
-                if _schreibe(quarantaene, roh)[1]:
-                    stat["quarantaene"] += 1
-                    stat["gruende"][grund] = stat["gruende"].get(grund, 0) + 1
+    zugestellt: dict[str, bool] = {}                      # Mandant → mindestens eine erkannte Suchagent-Mail
+    try:
+        for uid in uids:
+            if erledigt >= e.max_mails:
+                break
+            try:
+                typ, d = imap.uid("FETCH", uid, "(RFC822.SIZE)")
+                groesse = _groesse(d) if typ == "OK" else None
+                if groesse is None:
+                    raise PostfachFehler("Größe unbekannt")
+                if groesse > MAX_BYTES:                       # nicht herunterladen, nicht löschen; der Mail-Import würde sie ohnehin ablehnen
+                    stat["zu_gross"] += 1
+                    log.warning("Postfach: Mail %s zu groß (%d Byte) – bleibt ungelesen im Postfach", uid.decode(errors="replace"), groesse)
+                    continue
+                typ, d = imap.uid("FETCH", uid, "(BODY.PEEK[])")
+                roh = _antwort_bytes(d) if typ == "OK" else None
+                if roh is None:
+                    raise PostfachFehler("Inhalt nicht lesbar")
+                stat["abgeholt"] += 1
+                kennung, grund = zuordnen(roh, e, suffixe)
+                if kennung is None:
+                    if _schreibe(quarantaene, roh)[1]:
+                        stat["quarantaene"] += 1
+                        stat["gruende"][grund] = stat["gruende"].get(grund, 0) + 1
+                    else:
+                        stat["doppelt"] += 1
                 else:
-                    stat["doppelt"] += 1
-            else:
-                art = einordnen(roh)
-                _, neu = _schreibe(ziel[kennung].mail_ordner / ZIEL_UNTERORDNER[art], roh)
-                if not neu:
-                    stat["doppelt"] += 1
-                elif art == "eingang":
-                    stat["zugestellt"] += 1
-                    stat["je_mandant"][kennung] = stat["je_mandant"].get(kennung, 0) + 1
-                else:
-                    stat[art] += 1
-            imap.uid("STORE", uid, "+FLAGS", "(\\Deleted)")
-            geloescht += 1
-            erledigt += 1
-        except Exception as ex:  # noqa: BLE001 – eine Mail darf die übrigen nicht aufhalten (QA Q2)
-            stat["fehler"] += 1                           # bleibt im Postfach, nächster Lauf versucht es erneut
-            log.warning("Postfach: Mail %s nicht abgelegt (%s) – bleibt im Postfach", uid.decode(errors="replace"), type(ex).__name__)
-    if geloescht:
-        imap.expunge()
+                    art = einordnen(roh)
+                    _, neu = _schreibe(ziel[kennung].mail_ordner / ZIEL_UNTERORDNER[art], roh)
+                    if neu:
+                        zugestellt[kennung] = zugestellt.get(kennung, False) or art == "eingang"
+                    if not neu:
+                        stat["doppelt"] += 1
+                    elif art == "eingang":
+                        stat["zugestellt"] += 1
+                        stat["je_mandant"][kennung] = stat["je_mandant"].get(kennung, 0) + 1
+                    else:
+                        stat[art] += 1
+                imap.uid("STORE", uid, "+FLAGS", "(\\Deleted)")
+                geloescht += 1
+                erledigt += 1
+            except Exception as ex:  # noqa: BLE001 – eine Mail darf die übrigen nicht aufhalten (QA Q2)
+                stat["fehler"] += 1                           # bleibt im Postfach, nächster Lauf versucht es erneut
+                log.warning("Postfach: Mail %s nicht abgelegt (%s) – bleibt im Postfach", uid.decode(errors="replace"), type(ex).__name__)
+        if geloescht:
+            imap.expunge()
+    finally:                                              # auch nach einem Abbruch: Zugestelltes vermerken (QA N2)
+        for kennung, suchagent in zugestellt.items():
+            if ziel[kennung].ordner is not None:
+                stand_merken(ziel[kennung].ordner, suchagent)
     log.info("Postfach: %d abgeholt, %d zugestellt, %d doppelt, %d nicht erkannt, %d fehlerhaft, %d Quarantäne %s, %d zu groß, %d Fehler; "
              "je Mandant %s", stat["abgeholt"], stat["zugestellt"], stat["doppelt"], stat["nicht_erkannt"], stat["fehlerhaft"],
              stat["quarantaene"], stat["gruende"] or "", stat["zu_gross"], stat["fehler"], stat["je_mandant"] or "–")

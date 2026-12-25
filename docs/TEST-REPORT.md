@@ -4,6 +4,21 @@ Nur tatsächlich ausgeführte Prüfungen. Nicht Ausgeführtes steht unter „nic
 
 ---
 
+## P8a-02 / P8a-04 – Seite „Eingang“, Quellenstatus (23.12.2026) · REVIEW
+
+| Prüfung | Ergebnis |
+|---|---|
+| Vollsuite `pytest -q` (Linux, Python 3.13) | 2838 passed (8:11 min) |
+| `tests/test_eingang_einrichtung.py` (Fachlogik, Postfach-Vermerk, zwei Mandanten, Rollen, CSRF, Audit, Einzelplatz, Laufzeit) | 14 passed |
+| `tests/test_postfach.py`, `tests/test_mandanten.py` | grün (QA-Lauf: 55 passed zusammen mit der neuen Datei) |
+| `ruff check .` | grün |
+| QA-Review (qa-security-reviewer) | Freigabe mit Auflagen; M1, M2, N1, N2 behoben, N3 dokumentiert |
+| Darstellung im Browser, JavaScript (Kopieren, Bestätigen) | **nicht geprüft** |
+| Echtes Postfach, Anleitungstexte gegen aktuelle Oberflächen | **nicht geprüft** |
+| Windows | **nicht geprüft** (CI nach dem Push) |
+
+---
+
 ## P8a-01 – Plattform-Postfach (14.12.2026) · REVIEW
 
 | Prüfung | Ergebnis |
