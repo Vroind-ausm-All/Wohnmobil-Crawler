@@ -1,0 +1,13 @@
+Betreff: Einladung zum Wohnmobil-Scout von {{ firma }}
+Hallo {{ name }},
+
+{{ eingeladen_von }} hat für Sie bei {{ firma }} einen Zugang zum Wohnmobil-Scout angelegt.
+
+Über diesen Link legen Sie Ihr Passwort fest:
+{{ link }}
+
+Der Link gilt 7 Tage und nur einmal. Bitte geben Sie ihn nicht weiter.
+
+Wenn Sie keine Einladung erwarten, können Sie diese Mail einfach löschen.
+
+Diese Mail wurde automatisch versendet.

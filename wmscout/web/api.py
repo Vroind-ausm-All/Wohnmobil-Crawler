@@ -22,7 +22,7 @@ from http.cookies import SimpleCookie
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlparse
 
-from jinja2 import Environment, FileSystemLoader
+from jinja2 import Environment, FileSystemLoader, TemplateError
 
 from ..ausgabe import render_html
 from .. import verkauf as vk
@@ -54,7 +54,7 @@ from .. import kontakte
 from .. import suchprofile as sp
 from .. import laufprotokoll as lp
 from .. import abdeckung
-from .. import mandanten
+from .. import kontomail, mandanten
 from ..eingang import einrichtung, postfach
 from ..eingang.email import mail_ordner as mail_ablage
 from .. import kennzahlen
@@ -167,6 +167,7 @@ class Kontext:
         self.reservierung_tage = reservierung_tage(cfg)     # ValueError mit verständlicher Meldung bei falscher Konfiguration
         pruefe_eingaenge(cfg)                               # ebenso „eingaenge“ (Einzel- und Mandantenbetrieb, P2-04)
         deal_einstellungen(cfg)                             # ebenso „deal_score“ (P5-07)
+        self.kontomail = kontomail.einstellungen(cfg)       # Konto-Mails (P8b-01); ValueError bei falscher Konfiguration
         self.katalog_pfad = basis / "maengel.yaml"
         self.sperre = threading.Lock()          # Datenbankzugriffe nacheinander, Netzwerk parallel
         self._zeilen: tuple[float, list[dict]] | None = None
@@ -549,6 +550,7 @@ class Anfrage:
             self.nur_inhaber()
             if p == "/zugaenge":
                 return self.html(k.env.get_template("zugaenge.html").render(firma=k.cfg["anschreiben"]["firma"], token=k.token,
+                                                                            mailversand=k.kontomail.aktiv,
                                                                             rollen={r: ROLLEN[r] for r in ("inhaber", "mitarbeiter")}))
             return self.json(200, {"plattformen": k.zugaenge.liste(), "nutzer": k.team.nutzer_liste(nur_aktive=False)})
         if self.nutzer.get("rolle") == HAENDLER and p in ("/", "/m"):
@@ -879,9 +881,19 @@ class Anfrage:
             raise Antwort(400, "Name fehlt")
         if rolle not in ("inhaber", "mitarbeiter"):
             raise Antwort(400, "Rolle: Inhaber oder Mitarbeiter (Standort-Zugänge über die Kommandozeile mit --standort)")
+        email = str(daten.get("email") or "").strip()
+        if email:                                           # P8b-01: alles prüfen, bevor ein Zugang entsteht
+            if not self.k.kontomail.aktiv:
+                raise Antwort(409, "Der Mailversand ist nicht eingerichtet – bitte ohne E-Mail-Adresse einladen und den Link weitergeben")
+            if not (self.k.app_link("") or "").startswith("https://"):
+                raise Antwort(409, "Für Einladungen per Mail fehlt die öffentliche https-Adresse (config.yaml → app → oeffentliche_url)")
+            try:
+                email = kontomail.adresse_pruefen(email)
+            except kontomail.KontoMailFehler as e:
+                raise Antwort(400, str(e)) from e
         erster = not self.team_aktiv                        # Einzelplatz ohne Nutzer: danach ist eine Anmeldung nötig (QA B1)
         try:
-            _, token, rolle = self.k.team.einladen(name, rolle, telefon, erstellt_von=self.nutzer["id"], erneut=daten.get("erneut") is True)
+            nid, token, rolle = self.k.team.einladen(name, rolle, telefon, erstellt_von=self.nutzer["id"], erneut=daten.get("erneut") is True)
         except ZugangVorhanden as e:
             raise Antwort(409, str(e), {"vorhanden": True}) from e
         except ValueError as e:
@@ -894,9 +906,27 @@ class Anfrage:
                             "Passwort setzen, sonst bleibt nur die Kommandozeile.")
         if not self.k.app_link(""):
             hinweise.append("Ohne öffentliche Adresse (config.yaml → app → oeffentliche_url) funktioniert der Link nur auf diesem Rechner.")
+        link, mail = f"{basis}/einladung#{token}", False
+        if email:
+            mail, hinweis = self._einladung_mailen(email, nid, name, link)
+            hinweise += [hinweis] if hinweis else []
         log.info("Einladung für %s angelegt durch %s", name, self.nutzer.get("name"))
-        return {"name": name, "rolle": ROLLEN.get(rolle, rolle), "link": f"{basis}/einladung#{token}", "gueltig_tage": EINLADUNG_TAGE,
-                "erster_zugang": erster, "hinweise": hinweise}
+        return {"name": name, "rolle": ROLLEN.get(rolle, rolle), "link": link, "gueltig_tage": EINLADUNG_TAGE,
+                "erster_zugang": erster, "hinweise": hinweise, "mail_eingereiht": mail}
+
+    def _einladung_mailen(self, email: str, nid: int, name: str, link: str) -> tuple[bool, str | None]:
+        """Einladung einreihen (gesendet wird im Hintergrund). Scheitert das, bleibt die Einladung gültig – der Link steht in der Antwort."""
+        k = self.k
+        try:                                                # kurze Wartezeit: die Anfrage hält die Sperre des Mandanten (QA M3)
+            kontomail.Warteschlange(k.basis, wartezeit=0.5).einreihen(
+                "einladung", email, {"name": name, "firma": k.cfg["anschreiben"]["firma"], "eingeladen_von": self.nutzer.get("name"), "link": link},
+                mandant=(k.cfg.get("mandant") or {}).get("kennung", ""), max_je_tag=k.kontomail.max_je_tag, bezug=f"nutzer:{nid}")
+            return True, None
+        except kontomail.KontoMailFehler as e:
+            return False, f"Mail nicht versendet: {e}. Bitte den Link selbst weitergeben."
+        except (OSError, sqlite3.Error, TemplateError) as e:
+            log.error("Einladung per Mail nicht eingereiht: %s", type(e).__name__)
+            return False, "Mail konnte nicht vorbereitet werden – bitte den Link selbst weitergeben."
 
     def _herkunft_pruefen(self, was: str):
         if not (self.h.headers.get("Content-Type") or "").startswith("application/json"):

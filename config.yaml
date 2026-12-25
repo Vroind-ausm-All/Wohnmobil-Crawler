@@ -334,6 +334,19 @@ postfach:
   quarantaene_tage: 14             # nicht zuordenbare Mails (daten/postfach-quarantaene/) danach löschen
   warnung_tage: 3                  # Seite „Eingang“: Warnung, wenn so viele Tage keine Suchagent-Mail kam (1–60)
 
+# Konto-Mails (P8b-01, docs/SERVERBETRIEB.md Abschnitt 12): Einladungen an Teammitglieder, später Bestätigung und Passwort – nie an Verkäufer.
+# Nicht zu verwechseln mit „email“ (Treffer-Benachrichtigung an die eigene Firma). Zugangsdaten NUR als Umgebungsvariablen.
+konto_mails:
+  aktiv: false
+  server: ""                       # SMTP-Server des Mailanbieters
+  port: 587
+  sicherheit: starttls             # starttls (meist Port 587) oder ssl (meist Port 465)
+  absender: ""                     # z. B. konto@scout.example.de – Domain mit SPF, DKIM und DMARC
+  absender_name: "Wohnmobil-Scout"
+  benutzer_variable: SCOUT_KONTOMAIL_BENUTZER
+  passwort_variable: SCOUT_KONTOMAIL_PASSWORT
+  max_je_tag: 50                   # je Mandant in 24 Stunden
+
 # --- 7b. Team ---------------------------------------------------
 # Gilt nur, wenn Nutzer angelegt sind (python scout.py nutzer anlegen …). Wer ein Inserat übernimmt, reserviert es für
 # die eingestellte Zeit; danach ist es wieder frei, solange noch kein Kontakt bestätigt wurde.

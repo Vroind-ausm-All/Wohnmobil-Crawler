@@ -29,12 +29,14 @@ table{border-collapse:collapse;width:100%;font-size:14px} td,th{border-bottom:1p
       <label>Name<input name="name" required maxlength="60" autocomplete="off"></label>
       <label>Rolle<select name="rolle">{% for k, n in rollen.items() %}<option value="{{ k }}">{{ n }}</option>{% endfor %}</select></label>
       <label>Telefon (optional)<input name="telefon" maxlength="40" autocomplete="off"></label>
+      {% if mailversand %}<label>E-Mail (optional: Link zusenden)<input name="email" type="email" maxlength="254" autocomplete="off"></label>{% endif %}
     </div>
     <button class="knopf primaer" type="submit">Einladungslink erstellen</button>
     <div id="einladung" hidden>
       <p>Link für <b data-name></b> (nur einmal, 7 Tage gültig) – über einen vertrauten Weg weitergeben:</p>
       <p class="link" data-link></p>
       <button class="knopf klein" type="button" data-kopieren>Link kopieren</button>
+      <p class="ok" data-mail role="status"></p>
       <p class="fehler" data-hinweise></p>
     </div>
     <p class="fehler" data-fehler role="alert"></p>
@@ -108,10 +110,11 @@ table{border-collapse:collapse;width:100%;font-size:14px} td,th{border-bottom:1p
   var ein = document.getElementById('einladen');
   function einladen(erneut){
     var fehler = ein.querySelector('[data-fehler]'); fehler.textContent = '';
-    api('/api/nutzer/einladen', {name: ein.name.value, rolle: ein.rolle.value, telefon: ein.telefon.value, erneut: erneut}).then(function(d){
+    api('/api/nutzer/einladen', {name: ein.name.value, rolle: ein.rolle.value, telefon: ein.telefon.value, email: ein.email ? ein.email.value : '', erneut: erneut}).then(function(d){
       var box = document.getElementById('einladung');
       box.querySelector('[data-name]').textContent = d.name + ' (' + d.rolle + ')';
       box.querySelector('[data-link]').textContent = d.link;
+      box.querySelector('[data-mail]').textContent = d.mail_eingereiht ? 'Die Einladung wird per Mail verschickt. Kommt sie nicht an, den Link selbst weitergeben.' : '';
       box.querySelector('[data-hinweise]').textContent = d.hinweise.join(' ');
       box.hidden = false;
       if(!d.erster_zugang) laden();       // erster Zugang: ab jetzt Anmeldung nötig – Link nicht durch eine Umleitung verlieren

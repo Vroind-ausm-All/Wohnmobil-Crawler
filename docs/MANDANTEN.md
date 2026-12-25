@@ -50,6 +50,12 @@ python scout.py app --mandanten --lokal firma-b # zusätzlich über http://127.0
 * Nutzung aller Mandanten eines Monats: `python scout.py mandant nutzung --monat 2026-10` (Grundlage für eine spätere,
   optionale Abrechnung; keine Preise).
 
+## Konto-Mails (P8b-01)
+
+Die Plattform versendet Einladungen für alle Mandanten über einen Zugang (`config.yaml → konto_mails`, in `mandant.yaml` verboten).
+Ist er eingerichtet, hat die Seite „Zugänge“ ein Feld „E-Mail“; ohne Adresse gibt der Inhaber den Link wie bisher selbst weiter.
+Grenzen: `max_je_tag` (50) je Mandant, 5 Einladungen je Empfängeradresse in 24 Stunden. Einrichtung: `docs/SERVERBETRIEB.md`, Abschnitt 12.
+
 ## Suchagenten-Mails (P8a-01)
 
 Alle Mandanten teilen ein Plattform-Postfach; jeder bekommt eine eigene Eingangsadresse `eingang+<kennung>.<suffix>@…`

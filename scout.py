@@ -42,6 +42,7 @@ import logging
 import logging.handlers
 import os
 import re
+import smtplib
 import sqlite3
 from datetime import datetime
 from pathlib import Path
@@ -60,7 +61,7 @@ from wmscout.eingang import import_ordner
 from wmscout.eingang.email import eml_dateien, mail_ordner
 from wmscout.auktion import STATUS as AUKTION_STATUS
 from wmscout.auktion import AuktionSpeicher
-from wmscout import abdeckung, aufbewahrung, bewertungsverlauf, datenrechte, laufprotokoll, mandanten
+from wmscout import abdeckung, aufbewahrung, bewertungsverlauf, datenrechte, kontomail, laufprotokoll, mandanten
 from wmscout.bewertung import kalibrierung
 from wmscout.audit import AuditSpeicher
 from wmscout.nutzung import nutzung
@@ -500,6 +501,36 @@ def cmd_eingang(cfg, args):
         sys.exit(1)
 
 
+def cmd_kontomail(cfg, args):
+    """Konto-Mails (P8b-01): Zustand der Warteschlange, fällige Mails senden, Testmail."""
+    try:
+        e = kontomail.einstellungen(cfg)
+        w = kontomail.Warteschlange(BASIS)
+        if args.aktion != "status":
+            if not e.aktiv:
+                sys.exit("Konto-Mails sind ausgeschaltet (config.yaml → konto_mails → aktiv: true) – es wurde nichts gesendet")
+            if args.aktion == "test":
+                if not args.an:
+                    sys.exit("Aufruf: python scout.py kontomail test --an name@example.de")
+                an = kontomail.adresse_pruefen(args.an)
+                with kontomail.verbinden(e) as s:                       # direkt, damit Fehler sofort sichtbar sind
+                    s.send_message(kontomail.nachricht(e, an, *kontomail.erstelle(BASIS, "test", {})))
+                return print("Testmail übergeben – Eingang und Kopfzeilen (SPF, DKIM, DMARC) beim Empfänger prüfen")
+            stat = kontomail.lauf(e, w)
+            print(f"Konto-Mails: {stat['gesendet']} gesendet, {stat['offen']} später erneut, {stat['fehlgeschlagen']} fehlgeschlagen")
+            if stat["offen"] or stat["fehlgeschlagen"]:
+                sys.exit(1)
+            return
+        u = w.uebersicht()
+    except kontomail.KontoMailFehler as ex:
+        sys.exit(f"Konto-Mails: {ex}")
+    except (OSError, smtplib.SMTPException, sqlite3.Error, UnicodeError) as ex:     # UnicodeError: Umlaut in den Zugangsdaten
+        sys.exit(f"Konto-Mails: {kontomail._einordnen(ex)[0]}")
+    print(f"Konto-Mails: {'an' if e.aktiv else 'aus'} – " + (", ".join(f"{n} {s}" for s, n in u["anzahl"].items()) or "Warteschlange leer"))
+    for f in u["fehler"]:
+        print(f"  Nr. {f['id']} ({f['art']}): {f['status']} nach {f['versuche']} Versuch(en) – {f['fehler']}")
+
+
 def _postfach_einlesen(cfg, kennungen: list[str], fehler: list[str]) -> dict:
     """Zugestellte Mails je Mandant mit dem bestehenden Mail-Import einlesen und bewerten; ein Mandant hält die anderen nicht auf."""
     erg = {}
@@ -934,6 +965,9 @@ def main():
     eg.add_argument("--bestaetigt", action="store_true")
     eg.add_argument("--einlesen", action="store_true", help="nur abholen: zugestellte Mails gleich je Mandant einlesen und bewerten")
     eg.add_argument("--json", action="store_true", help="Ergebnis als JSON (für Aufgabenplanung/Überwachung)")
+    km = sub.add_parser("kontomail", help="Konto-Mails der Plattform: Warteschlange anzeigen, fällige senden, Testmail")
+    km.add_argument("aktion", choices=["status", "senden", "test"])
+    km.add_argument("--an", help="nur test: Empfängeradresse")
     md = sub.add_parser("mandant", help="Mandanten (mehrere Firmen) anlegen, auflisten, Nutzung je Mandant")
     md.add_argument("aktion", choices=["anlegen", "liste", "nutzung"])
     md.add_argument("kennung", nargs="?", help="nur anlegen: z. B. firma-b (a–z, 0–9, Bindestrich)")
@@ -968,19 +1002,24 @@ def main():
 
     cfg = lade_config(args.config)
     try:
-        if (args.cmd in ("mandant", "eingang") or (args.cmd == "app" and args.mandanten)
+        if (args.cmd in ("mandant", "eingang", "kontomail") or (args.cmd == "app" and args.mandanten)
                 or (args.cmd == "datenschutz" and args.alle_mandanten)):
             logging_einrichten(cfg)
             if args.cmd == "mandant":
                 return cmd_mandant(cfg, args)
             if args.cmd == "eingang":
                 return cmd_eingang(cfg, args)
+            if args.cmd == "kontomail":
+                return cmd_kontomail(cfg, args)
             if args.cmd == "datenschutz":
                 return cmd_datenschutz_mandanten(cfg, args)
+            kontomail.einstellungen(cfg)     # falsche Angaben vor dem Start melden (P8b-01)
             from wmscout.app import starte_mandanten
             return starte_mandanten(cfg, BASIS, port=args.port, lokal=args.lokal)
         if args.mandant:
             cfg = mandanten.mandant_cfg(cfg, BASIS, args.mandant)
+    except kontomail.KontoMailFehler as e:
+        sys.exit(f"Start abgebrochen: {e}")
     except (mandanten.MandantenFehler, MigrationsFehler) as e:
         sys.exit(f"Mandanten: {e}")
     logging_einrichten(cfg)
@@ -994,6 +1033,7 @@ def main():
         einstellungen(cfg, BASIS)           # ungültiges „sicherung“ in config.yaml sofort melden, nicht erst bei der Sicherung
         datenrechte.frist_aus(cfg)          # ebenso „datenschutz“
         pruefe_eingaenge(cfg)               # und „eingaenge“ (P2-04)
+        kontomail.einstellungen(cfg)        # und „konto_mails“ (P8b-01)
         deal_einstellungen(cfg)             # und „deal_score“ (P5-07)
         db = Datenbank(str(BASIS / cfg["ausgabe"]["datenbank"]), str(sicherung_ordner(cfg, BASIS)), wal=wal_aktiv(cfg))
     except (MigrationsFehler, ValueError, sqlite3.Error) as e:

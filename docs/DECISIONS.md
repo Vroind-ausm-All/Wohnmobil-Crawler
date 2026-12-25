@@ -1671,3 +1671,23 @@ Format: Kontext · Entscheidung · Alternativen · Folgen. Status: **gilt**, **v
   Der Einrichtungsassistent (P8b-06) verweist später auf diese Seite. Postfach und App sind getrennte Prozesse: Läuft beim Neu-Erzeugen
   gerade eine Abholung, stellt sie Mails an die alte Adresse in diesem Lauf noch zu (sie liest die Suffixe zu Beginn) – danach nicht mehr.
   Nicht erkannte Mails werden je Datei nur bis 64 kB gelesen (die Seite läuft unter der Datenbanksperre des Mandanten).
+
+## ADR-073 – Konto-Mails: eigene Warteschlange, anbieterneutral per SMTP, Inhalte nach dem Versand gelöscht · angenommen (25.12.2026)
+
+* **Kontext:** P8b-01. Registrierung (P8b-03) und „Passwort vergessen“ (P8b-04) brauchen einen verlässlichen Versand. Der Anbieter (F17) ist
+  offen. `benachrichtigung.sende_mail` meldet Treffer an die eigene Firma über deren Zugang und bleibt davon getrennt.
+* **Entscheidung:**
+  1. `wmscout/kontomail.py` mit festen Textvorlagen (Einladung, Bestätigung, Passwort, Test) und kein Weg für freie Texte – so lassen sich
+     darüber keine Verkäufer anschreiben (Regel 10). Rechnung/Mahnung folgen mit P8c-04.
+  2. **Eigene SQLite-Datei** `daten/konto-mails.sqlite` statt Mandanten-Datenbank oder `plattform.sqlite` (P8b-02): Sie enthält bis zum
+     Versand Einmal-Links und soll weder in Sicherungen noch in Exporte gelangen. Keine Migration bestehender Datenbanken.
+  3. Anfragen reihen nur ein. Ein Thread der laufenden App sendet, kein zusätzlicher Dienst (Regel 13). Jede Mail wird vor dem Versand
+     reserviert, mehrere Prozesse senden sie deshalb nicht gleichzeitig; nach einem Absturz oder bei länger gesperrter Datei gilt
+     „mindestens einmal“ (gleiche Message-ID, begrenzte Versuche). Ausschalten leert die Warteschlange beim nächsten Start.
+  4. Wiederholung nach 1, 5, 15, 60, 240 Minuten; dauerhaft abgelehnte Empfänger/Inhalte sofort endgültig; nie nach Ablauf des Links.
+  5. Nur TLS (STARTTLS oder SSL) mit geprüftem Zertifikat; Zugang nur aus Umgebungsvariablen; `konto_mails` in `mandant.yaml` verboten.
+  6. Missbrauch: Grenzen je Mandant sowie je Empfänger und Art (Einladungen sperren „Passwort vergessen“ nicht); Namen/Firmen werden so entschärft, dass sie keine fremden Links ergeben; Links nur https.
+  7. Erste Nutzung: optionales E-Mail-Feld bei „Team-Zugang einladen“. Die Adresse wird nicht am Nutzer gespeichert; der Link bleibt
+     zusätzlich sichtbar, falls die Mail nicht ankommt.
+* **Folgen / offen:** Echter Anbieter, Zustellung und SPF/DKIM/DMARC sind **nicht geprüft**. Unzustellbar-Meldungen (Bounces) landen im
+  Absender-Postfach und werden nicht ausgewertet. Für „Passwort vergessen“ braucht der Nutzer eine gespeicherte E-Mail-Adresse (P8b-04).

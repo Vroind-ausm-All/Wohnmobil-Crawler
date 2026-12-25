@@ -6,6 +6,21 @@ Wert „–“.
 
 ---
 
+## P8b-01 – Konto-Mails (25.12.2026) · Status: REVIEW
+
+- **Auftrag:** Betreiber: „Arbeite das nächste Arbeitspaket aus“ – auf die Frage, ob Phase 8b beginnen soll.
+- **Umsetzung:** `wmscout/kontomail.py` (Vorlagen, Warteschlange `daten/konto-mails.sqlite`, SMTP nur über TLS, Wiederholung, Versand-Thread
+  der App), `vorlagen/konto_mails/`, `config.yaml → konto_mails` (aus), CLI `scout.py kontomail status|senden|test`, optionales E-Mail-Feld
+  bei „Team-Zugang einladen“, Anleitung mit SPF/DKIM/DMARC (`docs/SERVERBETRIEB.md` Abschnitt 12). ADR-073.
+- **QA (qa-security-reviewer):** Freigabe mit Auflagen, nichts Kritisches oder Hohes. Behoben: M1 Doppelversand bei gesperrter
+  Warteschlange, unbegrenzte Versuche ohne Ergebnis; M2 Adresse und Link blieben nach dem Ausschalten liegen; M3 gesperrte Warteschlange
+  hielt die App bis zu 5 s an (jetzt 0,5 s je Zugriff); M4 fehlende Zugangsdaten kaum erkennbar; N1–N6 (vorübergehend abgelehnter Empfänger,
+  erneute Einladung ersetzt offene Mail, Unicode-Punkte, Umlaut im Passwort, Kodierung, Grenze je Art). Kein zweiter QA-Durchgang.
+- **Tests:** `tests/test_kontomail.py` (33) – siehe TEST-REPORT.
+- **Nicht geprüft:** echter Mailanbieter (F17 offen), Zustellung, SPF/DKIM/DMARC, `systemd-run`-Befehl, Feld im Browser, Windows (CI).
+
+---
+
 ## P8a-02 / P8a-04 – Seite „Eingang“ und Quellenstatus je Kunde (23.12.2026) · Status: REVIEW
 
 - **Auftrag:** Betreiber 23.12.2026: „Arbeite bitte das nächste große Arbeitspaket aus und erstelle einen PR auf Github“ – Rest von Phase 8a

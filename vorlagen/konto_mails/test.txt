@@ -1,0 +1,4 @@
+Betreff: Testmail des Wohnmobil-Scouts
+Der Versand der Konto-Mails funktioniert.
+
+Bitte in den Kopfzeilen dieser Mail prüfen, ob SPF, DKIM und DMARC auf „pass“ stehen (docs/SERVERBETRIEB.md, Abschnitt 12).
