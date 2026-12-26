@@ -222,6 +222,32 @@ die Warteschlange danach länger gesperrt, kann eine Mail doppelt ankommen. Wird
 die Warteschlange. Fehlen die Zugangsdaten, steht das beim Start im Protokoll und in `kontomail status`.
 `daten/konto-mails.sqlite` enthält bis zum Versand Einmal-Links und gehört nicht in Sicherungen.
 
+## 13. Mehrere Mandanten auf dem Server
+
+Die mitgelieferten Dienste sind für **einen** Betrieb eingestellt. Im Mandantenbetrieb (`docs/MANDANTEN.md`) braucht es zwei Ergänzungen
+(`systemctl edit …`), sonst kann die App nicht in `mandanten/` schreiben und **die Kundendaten werden nicht gesichert**:
+
+```ini
+# systemctl edit wohnmobil-scout-app
+[Service]
+ExecStart=
+ExecStart=/opt/wohnmobil-scout/.venv/bin/python scout.py app --mandanten
+ReadWritePaths=/opt/wohnmobil-scout/mandanten
+
+# systemctl edit wohnmobil-scout-sicherung
+[Service]
+ExecStart=
+ExecStart=/opt/wohnmobil-scout/.venv/bin/python scout.py sichern --alle-mandanten
+ReadWritePaths=/opt/wohnmobil-scout/mandanten
+```
+
+`sichern --alle-mandanten` sichert das Kundenverzeichnis und alle Mandanten, nicht aber einen zusätzlichen Einzelbetrieb in `daten/`.
+Alle `scout.py mandant …`-Befehle als Dienstbenutzer ausführen (`sudo -u scout …`), sonst gehören die Dateien root.
+
+**Kundenverzeichnis zurückspielen:** App beenden, gewünschte Datei aus `mandanten/_sicherungen/` über `mandanten/plattform.sqlite` kopieren
+(vorher die alte Datei umbenennen), `scout.py mandant abgleich`, App starten. Name und Adressen kommen dabei aus den Ordnern; Status, Tarif
+und Zustimmungen nur aus der Sicherung.
+
 ## Nicht geprüft
 
 Die Vorlagen sind nicht auf einem echten Server getestet. Geprüft ist nur die Syntax der systemd-Dateien (`systemd-analyze verify`,

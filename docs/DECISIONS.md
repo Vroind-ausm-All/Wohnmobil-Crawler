@@ -1691,3 +1691,26 @@ Format: Kontext · Entscheidung · Alternativen · Folgen. Status: **gilt**, **v
      zusätzlich sichtbar, falls die Mail nicht ankommt.
 * **Folgen / offen:** Echter Anbieter, Zustellung und SPF/DKIM/DMARC sind **nicht geprüft**. Unzustellbar-Meldungen (Bounces) landen im
   Absender-Postfach und werden nicht ausgewertet. Für „Passwort vergessen“ braucht der Nutzer eine gespeicherte E-Mail-Adresse (P8b-04).
+
+## ADR-074 – Kundenverzeichnis neben den Mandantenordnern, Mandanten zur Laufzeit geöffnet · angenommen (26.12.2026)
+
+* **Kontext:** P8b-02 (ADR-070). Mandanten wurden nur beim Start erkannt; Registrierung (P8b-03) und Betreiber-Verwaltung (P8b-07) brauchen
+  ein Verzeichnis mit Status und Zustimmungen.
+* **Entscheidung:**
+  1. **Ort `mandanten/plattform.sqlite`** statt `daten/plattform.sqlite` (Abweichung vom Plan): Das Verzeichnis gehört zu genau einem
+     Mandantenordner (`mandanten.ordner` ist einstellbar). Unter `daten/` hätte ein Lauf mit anderem Ordner – etwa die Tests – die
+     Hostnamen des echten Betriebs ersetzt.
+  2. **`mandant.yaml` bleibt Quelle** für Name und Adresse, das Verzeichnis für Status, Tarif und Zustimmungen. Der Abgleich ist idempotent,
+     liest die Ordner nur und sichert vorher, wenn er bestehende Einträge ändert. Er liest die Ordner unter der Schreibsperre – sonst verlöre
+     ein gerade angelegter Mandant seinen Hostnamen.
+  3. **Öffnen beim ersten Aufruf, Prüfung bei jeder Anfrage:** Der Hostname wird immer im Verzeichnis nachgeschlagen (gemessen etwa 0,1 ms).
+     Eine Zuordnung nur aus dem Speicher hätte eine neu vergebene Adresse bis zum Neustart beim alten Kunden gelassen (QA K1). Ist das
+     Verzeichnis gesperrt oder verschwunden, gilt für bekannte Adressen der letzte Stand. Kein zusätzlicher Prozess (Regel 13). Scheitert ein
+     Mandant, wird er 30 s nicht erneut versucht; die übrigen laufen weiter.
+  4. **Anlegen in drei Schritten:** Eintrag als „anlage“, Ordner, Zielstatus. Ein Abbruch schaltet so nie jemanden frei und lässt sich
+     wiederholen; ein Fehler ohne Ordner hinterlässt keinen Eintrag. Kennungen werden nicht erneut vergeben, damit Zustimmungen nie einem anderen Kunden zugerechnet werden.
+  5. Eigenes kleines Schema (`PRAGMA user_version`), Migration in einer Transaktion mit Sicherung vorher. Eine leere oder defekte
+     Datei wird gemeldet, nie still neu befüllt (sonst gälten alle Kunden als freigeschaltet).
+* **Alternativen:** Ordner bei jeder unbekannten Anfrage lesen (jeder Scanner löste das Lesen aller YAML-Dateien aus).
+* **Folgen / offen:** Eine neue Adresse eines geöffneten Mandanten gilt erst nach einem Neustart. Caddy On-Demand-TLS mit Prüfung gegen
+  das Verzeichnis folgt mit der Domain (F16).

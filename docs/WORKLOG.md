@@ -6,6 +6,23 @@ Wert „–“.
 
 ---
 
+## P8b-02 – Kundenverzeichnis und Mandanten zur Laufzeit (26.12.2026) · Status: REVIEW
+
+- **Auftrag:** Betreiber: „Ja, starte mit P8b-02“.
+- **Umsetzung:** `wmscout/plattform.py` (`mandanten/plattform.sqlite`: Kunden, Status, Tarif, Hostnamen, Zustimmungen; Abgleich mit den Ordnern,
+  Anlegen, eigenes Schema mit Sicherung), `app.Mandantenwahl` (Prüfung je Anfrage, Öffnen beim ersten Aufruf), CLI `mandant abgleich` und
+  `sichern --alle-mandanten`, Anleitung für mehrere Mandanten (`docs/SERVERBETRIEB.md` Abschnitt 13). ADR-074.
+- **Eigener Fund:** Der Abgleich las die Ordner vor der Schreibsperre – ein gleichzeitig angelegter Mandant verlor seine Adresse.
+- **QA (qa-security-reviewer):** **Ablehnung** des ersten Stands. Behoben: K1 neu vergebene Adresse landete bis zum Neustart beim alten
+  Mandanten; H1 halbe `mandant.yaml` verhinderte den Start aller; H2 abgebrochenes Anlegen oder leere Datei schaltete Kunden frei; H3 ein
+  fehlerhafter Mandant blockierte das Anlegen anderer; M1 Handler und Verbindung blieben nach Fehlern offen; M2 Kundenname im Suchlauf anderer
+  Mandanten; M3 Großbuchstaben in der Adresse; M4 Fehler der Auto-Suche; N1 Traceback bei kaputtem YAML; N2 Wartezeit bei gesperrter Datenbank
+  (0,3 s statt 5 s). Kein zweiter QA-Durchgang.
+- **Tests:** `tests/test_plattform.py` (29) – siehe TEST-REPORT.
+- **Nicht geprüft:** Windows (CI), systemd-Ergänzungen und Rückspielen des Verzeichnisses auf einem Server, viele gleichzeitig geöffnete Mandanten.
+
+---
+
 ## P8b-01 – Konto-Mails (25.12.2026) · Status: REVIEW
 
 - **Auftrag:** Betreiber: „Arbeite das nächste Arbeitspaket aus“ – auf die Frage, ob Phase 8b beginnen soll.

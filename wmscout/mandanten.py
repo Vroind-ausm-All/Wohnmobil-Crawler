@@ -9,6 +9,7 @@ wie bisher (ein Betrieb, ``config.yaml``).
 from __future__ import annotations
 
 import copy
+import os
 import re
 from pathlib import Path
 from urllib.parse import urlparse
@@ -44,10 +45,14 @@ def _wurzel_text(grund_cfg: dict) -> str:
     return str((grund_cfg.get("mandanten") or {}).get("ordner") or ORDNER)
 
 
+def wurzel(grund_cfg: dict, basis: Path) -> Path:
+    return basis / _wurzel_text(grund_cfg)
+
+
 def ordner(grund_cfg: dict, basis: Path, kennung: str) -> Path:
     if not KENNUNG.fullmatch(kennung or ""):
         raise MandantenFehler(f"Ungültige Mandanten-Kennung {kennung!r}: 2–31 Zeichen, nur a–z, 0–9 und Bindestrich")
-    return basis / _wurzel_text(grund_cfg) / kennung
+    return wurzel(grund_cfg, basis) / kennung
 
 
 def mandant_cfg(grund_cfg: dict, basis: Path, kennung: str) -> dict:
@@ -56,13 +61,19 @@ def mandant_cfg(grund_cfg: dict, basis: Path, kennung: str) -> dict:
     if not pfad.is_file():
         raise MandantenFehler(f"Mandant „{kennung}“ unbekannt ({pfad} fehlt) – anlegen mit: python scout.py mandant anlegen {kennung} …")
     with open(pfad, encoding="utf-8") as f:
-        eigen = yaml.safe_load(f) or {}
+        try:
+            eigen = yaml.safe_load(f) or {}
+        except (yaml.YAMLError, UnicodeDecodeError) as e:
+            raise MandantenFehler(f"{pfad}: kein gültiges YAML ({' '.join(str(e).split())})") from e
     if not isinstance(eigen, dict):
         raise MandantenFehler(f"{pfad}: erwartet werden Abschnitte wie in config.yaml")
     verboten = [k for k in GESPERRT if k in eigen]
     if verboten:
         raise MandantenFehler(f"{pfad}: Abschnitt(e) {', '.join(verboten)} legt das Programm je Mandant fest – bitte entfernen")
-    name = eigen.pop("name", None) or kennung
+    app = eigen.get("app") or {}
+    if not (isinstance(app, dict) and isinstance(app.get("oeffentliche_url") or "", str) and isinstance(app.get("erlaubte_hosts") or [], list)):
+        raise MandantenFehler(f"{pfad}: „app“ braucht oeffentliche_url als Text und erlaubte_hosts als Liste")
+    name = str(eigen.pop("name", None) or kennung)
     grund = copy.deepcopy(grund_cfg)
     if not isinstance(grund.get("app"), dict):
         grund["app"] = {}
@@ -81,10 +92,10 @@ def mandant_cfg(grund_cfg: dict, basis: Path, kennung: str) -> dict:
 
 
 def kennungen(grund_cfg: dict, basis: Path) -> list[str]:
-    wurzel = basis / _wurzel_text(grund_cfg)
-    if not wurzel.is_dir():
+    w = wurzel(grund_cfg, basis)
+    if not w.is_dir():
         return []
-    return sorted(p.name for p in wurzel.iterdir() if p.is_dir() and (p / "mandant.yaml").is_file() and KENNUNG.fullmatch(p.name))
+    return sorted(p.name for p in w.iterdir() if p.is_dir() and (p / "mandant.yaml").is_file() and KENNUNG.fullmatch(p.name))
 
 
 def hosts(cfg: dict) -> set[str]:
@@ -118,7 +129,8 @@ def alle(grund_cfg: dict, basis: Path) -> list[dict]:
 
 
 def anlegen(grund_cfg: dict, basis: Path, kennung: str, name: str, url: str) -> Path:
-    """Neuer Mandantenordner mit minimaler ``mandant.yaml``; bestehende Mandanten werden nie überschrieben."""
+    """Neuer Mandantenordner mit minimaler ``mandant.yaml``; bestehende Mandanten werden nie überschrieben. Nur der Ordner –
+    den Eintrag ins Kundenverzeichnis macht ``plattform.Plattform.anlegen``."""
     ziel = ordner(grund_cfg, basis, kennung)
     if (ziel / "mandant.yaml").exists():
         raise MandantenFehler(f"Mandant „{kennung}“ gibt es schon ({ziel})")
@@ -126,8 +138,13 @@ def anlegen(grund_cfg: dict, basis: Path, kennung: str, name: str, url: str) -> 
     if teile.scheme != "https" or not teile.netloc:
         raise MandantenFehler("Adresse als https://… angeben (ein eigener Hostname je Mandant)")
     (ziel / "daten").mkdir(parents=True, exist_ok=True)
-    inhalt = {"name": name or kennung, "app": {"oeffentliche_url": f"https://{teile.netloc}"}, "anschreiben": {"firma": name or kennung}}
+    inhalt = {"name": name or kennung, "app": {"oeffentliche_url": f"https://{teile.netloc.lower()}"}, "anschreiben": {"firma": name or kennung}}
     kopf = (f"# Mandant „{name or kennung}“ (G2, docs/MANDANTEN.md). Nur Abweichungen von config.yaml eintragen – z. B. anschreiben,\n"
             "# suchen, whatsapp. Datenpfade (ausgabe, sicherung, import) legt das Programm fest. Keine Passwörter hier eintragen.\n")
-    (ziel / "mandant.yaml").write_text(kopf + yaml.safe_dump(inhalt, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    teil = ziel / "mandant.yaml.teil"                # erst vollständig schreiben: eine halbe mandant.yaml verhinderte den Start aller Mandanten
+    try:
+        teil.write_text(kopf + yaml.safe_dump(inhalt, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        os.replace(teil, ziel / "mandant.yaml")
+    finally:
+        teil.unlink(missing_ok=True)
     return ziel

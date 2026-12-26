@@ -55,6 +55,7 @@ from wmscout.bewertung.anschreiben import Anschreiber, euro
 from wmscout.bewertung.auswertung import bewerte_alle, bewerte_anzeige, dubletten_ids, vergleichsbasis_aus
 from wmscout.bewertung.deal_score import einstellungen as deal_einstellungen
 from wmscout.bewertung.rechner import Rechner
+from wmscout.plattform import Plattform
 from wmscout.datenbank import STATUS, Datenbank, wal_aktiv
 from wmscout.laufsperre import Laufsperre
 from wmscout.eingang import import_ordner
@@ -440,15 +441,21 @@ def cmd_mandant(cfg, args):
     if args.aktion == "anlegen":
         if not args.kennung or not args.url:
             sys.exit("Aufruf: python scout.py mandant anlegen KENNUNG --name \"Firma\" --url https://firma.example.de")
-        ziel = mandanten.anlegen(cfg, BASIS, args.kennung, args.name or args.kennung, args.url)
-        print(f"Mandant „{args.kennung}“ angelegt: {ziel}/mandant.yaml\n"
+        ziel = Plattform(cfg, BASIS).anlegen(args.kennung, args.name or args.kennung, args.url)
+        print(f"Mandant „{args.kennung}“ angelegt: {ziel}/mandant.yaml – eine laufende App bedient ihn ohne Neustart\n"
               f"Ersten Inhaber einladen (Link, Passwort setzt der Kunde selbst): python scout.py --mandant {args.kennung} nutzer einladen NAME --rolle inhaber")
         return
+    if args.aktion == "abgleich":
+        erg = Plattform(cfg, BASIS).abgleich()
+        return print(f"Kundenverzeichnis: neu {', '.join(erg['neu']) or '–'} · geändert {', '.join(erg['geaendert']) or '–'} · "
+                     f"ohne Ordner {', '.join(erg['ohne_ordner']) or '–'}"
+                     + ("\nGeänderte Adressen gelten nach einem Neustart der App." if erg["geaendert"] else ""))
     liste = mandanten.alle(cfg, BASIS)
+    kunden = Plattform(cfg, BASIS).kunden()
     for m in liste:
         k = m["mandant"]["kennung"]
         if args.aktion == "liste":
-            print(f"{k:<16} {m['mandant']['name']:<28} {', '.join(sorted(mandanten.hosts(m)))}")
+            print(f"{k:<16} {m['mandant']['name']:<28} {kunden.get(k, {}).get('status', 'nicht im Verzeichnis'):<8} {', '.join(sorted(mandanten.hosts(m)))}")
             continue
         db = Datenbank(str(BASIS / m["ausgabe"]["datenbank"]), str(sicherung_ordner(m, BASIS)), wal=wal_aktiv(m))
         try:
@@ -573,6 +580,27 @@ def cmd_sichern(cfg, args):
     print(f"Sicherung angelegt und geprüft: {ziel}")
     if ziel.with_name(ziel.name[:-len('.sqlite')] + ".fotos.zip").exists():
         print("Fotos gesichert in:             " + ziel.with_name(ziel.name[:-len('.sqlite')] + ".fotos.zip").name)
+
+
+def cmd_sichern_mandanten(cfg):
+    """Kundenverzeichnis und jeden Mandanten in seinen eigenen Sicherungsordner sichern; ein Fehler hält die anderen nicht auf."""
+    fehler = 0
+    for k in [None, *mandanten.kennungen(cfg, BASIS)]:
+        try:
+            if k is None:
+                p = Plattform(cfg, BASIS)
+                ziel = p.sichere() if p.pfad.exists() else "noch nicht vorhanden"
+            else:
+                m = mandanten.mandant_cfg(cfg, BASIS, k)
+                ordner, behalten = einstellungen(m, BASIS)
+                db_pfad = BASIS / m["ausgabe"]["datenbank"]
+                ziel = sichere(db_pfad, ordner, foto_ordner(m), behalten) if db_pfad.exists() else "noch keine Daten"
+            print(f"{k or 'Kundenverzeichnis'}: {ziel}")
+        except Exception as e:  # noqa: BLE001 – z. B. kaputte mandant.yaml
+            fehler += 1
+            print(f"{k or 'Kundenverzeichnis'}: Sicherung fehlgeschlagen ({e})", file=sys.stderr)
+    if fehler:
+        sys.exit(1)
 
 
 def cmd_wiederherstellen(cfg, args):
@@ -969,7 +997,7 @@ def main():
     km.add_argument("aktion", choices=["status", "senden", "test"])
     km.add_argument("--an", help="nur test: Empfängeradresse")
     md = sub.add_parser("mandant", help="Mandanten (mehrere Firmen) anlegen, auflisten, Nutzung je Mandant")
-    md.add_argument("aktion", choices=["anlegen", "liste", "nutzung"])
+    md.add_argument("aktion", choices=["anlegen", "liste", "nutzung", "abgleich"])
     md.add_argument("kennung", nargs="?", help="nur anlegen: z. B. firma-b (a–z, 0–9, Bindestrich)")
     md.add_argument("--name")
     md.add_argument("--url", help="nur anlegen: eigene Adresse, z. B. https://firma-b.example.de")
@@ -992,7 +1020,8 @@ def main():
     s.add_argument("--notiz")
     s.add_argument("--nutzer", help="Mitarbeiter, in dessen Namen der Status gesetzt wird (Team: Reservierung/Kontakt eintragen). "
                                     "Ohne diese Option wird kein Bearbeiter eingetragen: „kontaktiert“ gilt dann als „ohne Zuordnung“")
-    sub.add_parser("sichern", help="Datenbank und Fotos sichern (Ordner: config.yaml -> sicherung)")
+    si = sub.add_parser("sichern", help="Datenbank und Fotos sichern (Ordner: config.yaml -> sicherung)")
+    si.add_argument("--alle-mandanten", action="store_true", help="Kundenverzeichnis und jeden Mandanten sichern (Server-Betrieb)")
     w = sub.add_parser("wiederherstellen", help="Sicherung zurückspielen (App und Suchlauf vorher beenden)")
     w.add_argument("datei", help="Sicherungsdatei (.sqlite), auch nur der Dateiname aus dem Sicherungsordner")
     w.add_argument("--bestaetigt", action="store_true", help="bestätigt: App und Suchlauf sind beendet")
@@ -1003,7 +1032,7 @@ def main():
     cfg = lade_config(args.config)
     try:
         if (args.cmd in ("mandant", "eingang", "kontomail") or (args.cmd == "app" and args.mandanten)
-                or (args.cmd == "datenschutz" and args.alle_mandanten)):
+                or (args.cmd in ("datenschutz", "sichern") and args.alle_mandanten)):
             logging_einrichten(cfg)
             if args.cmd == "mandant":
                 return cmd_mandant(cfg, args)
@@ -1011,6 +1040,8 @@ def main():
                 return cmd_eingang(cfg, args)
             if args.cmd == "kontomail":
                 return cmd_kontomail(cfg, args)
+            if args.cmd == "sichern":
+                return cmd_sichern_mandanten(cfg)
             if args.cmd == "datenschutz":
                 return cmd_datenschutz_mandanten(cfg, args)
             kontomail.einstellungen(cfg)     # falsche Angaben vor dem Start melden (P8b-01)

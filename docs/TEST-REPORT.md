@@ -4,6 +4,20 @@ Nur tatsächlich ausgeführte Prüfungen. Nicht Ausgeführtes steht unter „nic
 
 ---
 
+## P8b-02 – Kundenverzeichnis und Mandanten zur Laufzeit (26.12.2026) · REVIEW
+
+| Prüfung | Ergebnis |
+|---|---|
+| Vollsuite (Linux, Python 3.13), nach den QA-Korrekturen, in drei parallelen Teilen | 2900 passed (1042 + 1052 + 806) |
+| `tests/test_plattform.py` (Übernahme des Bestands, Migration, Anlegen, Abbruch, Parallelität, Trennung, Status, gesperrte Datenbank, CLI) | 29 passed (in Vollsuite) |
+| `ruff check .` | grün |
+| QA-Review (qa-security-reviewer) | **Ablehnung** des ersten Stands (K1, H1–H3, M1–M4, N1–N2); alles behoben, Korrekturen nicht erneut durch QA geprüft |
+| N2: kürzere Wartezeit bei gesperrter Datenbank | Verhalten getestet, Dauer nicht gemessen |
+| systemd-Ergänzungen, Rückspielen des Kundenverzeichnisses | **nicht geprüft** |
+| Windows | **nicht geprüft** (CI nach dem Push) |
+
+---
+
 ## P8b-01 – Konto-Mails (25.12.2026) · REVIEW
 
 | Prüfung | Ergebnis |
