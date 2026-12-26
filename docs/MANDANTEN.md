@@ -31,6 +31,7 @@ nichts anderes sagt.
 python scout.py mandant anlegen firma-b --name "Firma B GmbH" --url https://firma-b.example.de
 python scout.py --mandant firma-b nutzer einladen "Berta" --rolle inhaber   # Link: Berta setzt ihr Passwort selbst (F4)
 python scout.py mandant liste
+python scout.py mandant abgleich                # nach Änderungen von Hand: Kundenverzeichnis nachziehen (P8b-02)
 python scout.py app --mandanten                 # alle Mandanten; Hostname wählt die Firma
 python scout.py app --mandanten --lokal firma-b # zusätzlich über http://127.0.0.1:8765 (Rechner des Betreibers)
 ```
@@ -49,6 +50,22 @@ python scout.py app --mandanten --lokal firma-b # zusätzlich über http://127.0
   `WMSCOUT_<KENNUNG>_MOBILEDE_PASSWORT` auf dem Server.
 * Nutzung aller Mandanten eines Monats: `python scout.py mandant nutzung --monat 2026-10` (Grundlage für eine spätere,
   optionale Abrechnung; keine Preise).
+
+## Kundenverzeichnis und neue Mandanten ohne Neustart (P8b-02)
+
+`mandanten/plattform.sqlite` führt alle Kunden mit Status, Hostnamen, Tarif und Zustimmungen – keine Inserate, keine Verkäuferdaten. Beim
+Start der App (und mit `mandant abgleich`) werden bestehende Ordner übernommen; die Ordner selbst bleiben unverändert.
+
+* **Neuer Mandant:** `mandant anlegen` genügt, die laufende App bedient ihn beim ersten Aufruf seiner Adresse. Auch seine Auto-Suche
+  beginnt erst dann. Eine schon vergebene Adresse oder Kennung lehnt der Befehl ab.
+* **Ordner von Hand angelegt oder zurückgespielt:** `mandant abgleich` ausführen.
+* **Adresse in `mandant.yaml` geändert:** `mandant abgleich` und App neu starten; bis dahin ist der Mandant nach dem Abgleich nicht erreichbar. Andere Einstellungen gelten wie bisher nach einem Neustart.
+* **Status:** Nur `aktiv` wird bedient. Die App prüft jede Anfrage gegen das Verzeichnis, ein Wechsel wirkt sofort. Befehl und Oberfläche
+  dafür kommen mit P8b-03/07. Steht ein Kunde auf `anlage`, wurde das Anlegen abgebrochen: denselben Befehl wiederholen.
+* **Verzeichnis kurz gesperrt oder verschwunden:** Offene Mandanten laufen mit der letzten Zuordnung weiter, neue öffnen erst danach.
+* **Ordner entfernt:** Der Kunde bleibt im Verzeichnis (Zustimmungen), seine Adresse wird beim Abgleich frei, seine Kennung nicht.
+  Wird die Adresse neu vergeben, landen Anfragen sofort beim neuen Kunden, nie beim alten.
+* **Sichern:** `python scout.py sichern --alle-mandanten` sichert das Verzeichnis (nach `mandanten/_sicherungen/`) und jeden Mandanten.
 
 ## Konto-Mails (P8b-01)
 
@@ -72,6 +89,8 @@ Inhaber oder Mitarbeiter; neu erzeugen (alte sofort ungültig): nur der Inhaber.
 * Ein Prozess bedient alle Mandanten; jeder Mandant hat eigene Sperre und eigene Verbindung, aber Threads und Live-Grenzen
   gelten je Mandant. Für viele Mandanten auf einem Rechner nicht ausgelegt (Pilot: wenige Firmen).
 * Marktdaten (Suchläufe) holt jeder Mandant selbst – keine gemeinsame Marktdatenbasis. Auto-Suche je Mandant in `mandant.yaml`.
+* Beim Start verhindert ein fehlerhafter Mandant (kaputte `mandant.yaml`, doppelte Adresse) weiterhin den Start aller; zur Laufzeit
+  betrifft er nur sich selbst.
 * Kein übergreifender Administrator in der Oberfläche; der Betreiber arbeitet über die Kommandozeile mit `--mandant`.
 * **Mandant löschen:** App beenden, `python scout.py --mandant KENNUNG sichern`, Sicherung nach Vertrag aufbewahren bzw.
   löschen, dann den Ordner `mandanten/<kennung>/` entfernen. Das Programm löscht nie selbst einen Mandanten.
