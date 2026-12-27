@@ -185,13 +185,12 @@ def test_uebersicht_zeigt_zahlen_aber_keine_fachdaten(app, srv):
     assert anna("GET", "/api/ich")[0] == 200
 
 
-def test_kaputte_kundendatenbank_haelt_die_anderen_nicht_auf(app, srv, tmp_path):
-    pfad = tmp_path / "mandanten" / "firma-b" / "daten" / "anzeigen.sqlite"
-    app.mandanten["firma-b"][0].db.con.close()
-    for x in pfad.parent.glob("anzeigen.sqlite*"):
-        x.unlink()
+def test_kaputte_kundendatenbank_haelt_die_anderen_nicht_auf(srv, grund, tmp_path):
+    m = mandanten.mandant_cfg(grund, tmp_path, "firma-a")
+    Datenbank(str(tmp_path / m["ausgabe"]["datenbank"])).con.close()
+    pfad = tmp_path / "mandanten" / "firma-b" / "daten" / "anzeigen.sqlite"            # ohne laufende App: Windows löscht keine offenen Dateien
+    pfad.parent.mkdir(parents=True, exist_ok=True)
     pfad.write_bytes(b"kaputt" * 1000)
-    shutil.rmtree(tmp_path / "mandanten" / "firma-a" / "ausgabe", ignore_errors=True)
     html = rufe(srv, "GET", "/betrieb", kopf=anmelden(srv))[1]
     assert "Firma A" in html and "Firma B" in html and html.count("noch nicht vorhanden oder nicht lesbar") == 1
     assert pfad.read_bytes() == b"kaputt" * 1000
