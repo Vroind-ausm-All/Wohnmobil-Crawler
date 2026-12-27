@@ -122,17 +122,17 @@ def test_hostnamen_tauschen(p):
 # ---------------------------------------------------------------- Schema
 def test_migration_sichert_vorher_und_ist_atomar(p, monkeypatch):
     p.abgleich()
-    monkeypatch.setattr(plattform, "SCHEMA", 2)
-    monkeypatch.setitem(plattform.SCHRITTE, 2, ("ALTER TABLE kunden ADD COLUMN neu TEXT", "KEIN SQL"))
+    monkeypatch.setattr(plattform, "SCHEMA", 3)
+    monkeypatch.setitem(plattform.SCHRITTE, 3, ("ALTER TABLE kunden ADD COLUMN neu TEXT", "KEIN SQL"))
     with pytest.raises(MandantenFehler):
         p.kunden()
     con = sqlite3.connect(p.pfad)
-    assert con.execute("PRAGMA user_version").fetchone()[0] == 1 and "neu" not in [r[1] for r in con.execute("PRAGMA table_info(kunden)")]
+    assert con.execute("PRAGMA user_version").fetchone()[0] == 2 and "neu" not in [r[1] for r in con.execute("PRAGMA table_info(kunden)")]
     con.close()
-    monkeypatch.setitem(plattform.SCHRITTE, 2, ("ALTER TABLE kunden ADD COLUMN neu TEXT",))
+    monkeypatch.setitem(plattform.SCHRITTE, 3, ("ALTER TABLE kunden ADD COLUMN neu TEXT",))
     assert p.kunden()["firma-a"]["neu"] is None and len(p.kunden()) == 2          # zweites Öffnen migriert nicht erneut
-    assert len([s for s in sicherungen(p) if "vor-v2" in s]) == 2                 # je Versuch eine
-    monkeypatch.setattr(plattform, "SCHEMA", 1)
+    assert len([s for s in sicherungen(p) if "vor-v3" in s]) == 2                 # je Versuch eine
+    monkeypatch.setattr(plattform, "SCHEMA", 2)
     with pytest.raises(MandantenFehler, match="aktualisieren"):
         p.kunden()
 

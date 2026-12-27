@@ -25,6 +25,11 @@ SICHERUNGEN = "_sicherungen"            # im Mandantenordner; keine gültige Ken
 WARTET, AKTIV = "wartet", "aktiv"       # nur „aktiv“ wird bedient; Sperre und Kündigung folgen mit P8b-07/P8c-02
 STATUS = (WARTET, AKTIV)
 ANLAGE = "anlage"                       # Anlegen begonnen, Ordner noch nicht bestätigt – nur intern; nach einem Abbruch „anlegen“ wiederholen
+# Nie als Kennung (= Subdomain) für neue Kunden: Adressen der Plattform, der Technik und solche, die nach dem Betreiber aussehen
+RESERVIERT = frozenset("""admin administrator api app autoconfig autodiscover betrieb betreiber blog cdn dev dns eingang email en de ftp help hilfe
+    host hostmaster imap info intern kontakt konto kunde kunden localhost login mail mandant mandanten mx ns ns1 ns2 plattform pop pop3 portal
+    postmaster rechnung registrieren registrierung root scout security server service shop smtp ssl staging static status support system test
+    verkauf verkaufen webmail webmaster www zahlung""".split())
 # Schritt n bringt das Schema auf Version n (PRAGMA user_version); vor jedem Schritt an einer bestehenden Datei: Sicherung
 SCHRITTE = {
     1: ("CREATE TABLE kunden (kennung TEXT PRIMARY KEY, name TEXT NOT NULL, status TEXT NOT NULL, tarif TEXT, angelegt TEXT NOT NULL, "
@@ -32,6 +37,11 @@ SCHRITTE = {
         "CREATE TABLE hostnamen (host TEXT PRIMARY KEY, kennung TEXT NOT NULL REFERENCES kunden(kennung))",
         "CREATE TABLE zustimmungen (id INTEGER PRIMARY KEY, kennung TEXT NOT NULL REFERENCES kunden(kennung), dokument TEXT NOT NULL, "
         "version TEXT NOT NULL, nutzer TEXT NOT NULL, zeit TEXT NOT NULL)"),
+    # Registrierungen (P8b-03): je E-Mail-Adresse höchstens ein bestätigter oder freigegebener Antrag, je Kennung höchstens einer
+    2: ("CREATE TABLE registrierungen (id INTEGER PRIMARY KEY AUTOINCREMENT, firma TEXT NOT NULL, name TEXT NOT NULL, "
+        "email TEXT NOT NULL COLLATE NOCASE, passwort_hash TEXT, token_hash TEXT UNIQUE, status TEXT NOT NULL, kennung TEXT UNIQUE, "
+        "agb TEXT NOT NULL, av TEXT NOT NULL, erstellt TEXT NOT NULL, ablauf TEXT NOT NULL, bestaetigt TEXT, entschieden TEXT)",
+        "CREATE UNIQUE INDEX registrierung_email ON registrierungen(email) WHERE status IN ('bestaetigt', 'freigegeben')"),
 }
 SCHEMA = max(SCHRITTE)
 
@@ -50,7 +60,7 @@ class Plattform:
 
     # ---------- Verbindung und Schema ----------
     @contextlib.contextmanager
-    def _db(self, schreiben: bool = False, wartezeit: float = 5):
+    def db(self, schreiben: bool = False, wartezeit: float = 5):
         con = None
         try:
             if not self.pfad.exists():
@@ -115,14 +125,14 @@ class Plattform:
     def kunden(self) -> dict[str, dict]:
         if not self.pfad.exists():
             return {}
-        with self._db() as con:
+        with self.db() as con:
             return {r["kennung"]: dict(r) for r in con.execute("SELECT * FROM kunden ORDER BY kennung")}
 
     def aktiver_mandant(self, host: str) -> str | None:
         """Kennung zum Hostnamen, nur für Kunden mit Status „aktiv“."""
         if not self.pfad.exists():
             raise mandanten.MandantenFehler(f"{self.pfad} fehlt")
-        with self._db(wartezeit=0.3) as con:                     # läuft bei jeder Anfrage
+        with self.db(wartezeit=0.3) as con:                     # läuft bei jeder Anfrage
             r = con.execute("SELECT kennung FROM hostnamen JOIN kunden USING (kennung) WHERE host=? AND status=?", (host, AKTIV)).fetchone()
         return r[0] if r else None
 
@@ -132,10 +142,10 @@ class Plattform:
 
         ``streng``: ein fehlerhafter Mandant bricht ab (Start). Sonst bleibt sein bisheriger Eintrag stehen und er wird gemeldet –
         ein kaputter Mandant soll das Anlegen eines anderen nicht verhindern. Doppelte Hostnamen brechen immer ab."""
-        with self._db() as con:
+        with self.db() as con:
             neu, umbenannt, weg, dazu, ohne_ordner, fehler = self._unterschied(con, streng)
         if neu or umbenannt or weg or dazu:
-            with self._db(schreiben=True) as con:
+            with self.db(schreiben=True) as con:
                 # Ordner unter der Schreibsperre neu lesen: Sonst gälte ein gerade angelegter Mandant als „ohne Ordner“ und verlöre seinen Host
                 neu, umbenannt, weg, dazu, ohne_ordner, fehler = self._unterschied(con, streng)
                 if umbenannt or weg:                             # bestehende Einträge ändern sich: Stand davor sichern
@@ -195,8 +205,10 @@ class Plattform:
         host, z = teile.netloc.lower(), _jetzt()
         if teile.scheme != "https" or not host:
             raise mandanten.MandantenFehler("Adresse als https://… angeben (ein eigener Hostname je Mandant)")
+        if kennung in RESERVIERT or kennung.startswith("xn--") or kennung.endswith("-"):
+            raise mandanten.MandantenFehler(f"Kennung „{kennung}“ ist reserviert oder als Adresse nicht möglich")
         self.abgleich(streng=False)
-        with self._db(schreiben=True) as con:
+        with self.db(schreiben=True) as con:
             da = con.execute("SELECT status FROM kunden WHERE kennung=?", (kennung,)).fetchone()
             if da and da[0] != ANLAGE:
                 raise mandanten.MandantenFehler(f"Mandant „{kennung}“ gibt es schon oder die Kennung war schon vergeben")
@@ -207,7 +219,7 @@ class Plattform:
                         "ON CONFLICT(kennung) DO UPDATE SET name=excluded.name", (kennung, name or kennung, ANLAGE, z, z))
             con.execute("INSERT INTO hostnamen (host, kennung) VALUES (?,?)", (host, kennung))
         try:
-            with self._db(schreiben=True) as con:                             # zwei gleichzeitige Versuche nacheinander
+            with self.db(schreiben=True) as con:                             # zwei gleichzeitige Versuche nacheinander
                 if not con.execute("SELECT 1 FROM kunden JOIN hostnamen USING (kennung) WHERE kennung=? AND status=? AND host=?",
                                    (kennung, ANLAGE, host)).fetchone():
                     raise mandanten.MandantenFehler(f"Mandant „{kennung}“ wird gerade von anderer Stelle angelegt")
@@ -218,7 +230,7 @@ class Plattform:
                 con.execute("UPDATE kunden SET status=?, geaendert=? WHERE kennung=?", (status, _jetzt(), kennung))
         except Exception:
             if not (ziel / "mandant.yaml").exists():                          # nichts entstanden: Kennung und Adresse wieder freigeben
-                with contextlib.suppress(mandanten.MandantenFehler), self._db(schreiben=True) as con:
+                with contextlib.suppress(mandanten.MandantenFehler), self.db(schreiben=True) as con:
                     con.execute("DELETE FROM hostnamen WHERE kennung IN (SELECT kennung FROM kunden WHERE kennung=? AND status=?)", (kennung, ANLAGE))
                     con.execute("DELETE FROM kunden WHERE kennung=? AND status=?", (kennung, ANLAGE))
             raise
@@ -231,16 +243,16 @@ class Plattform:
 
     def status_setzen(self, kennung: str, status: str) -> None:
         self._pruefe_status(status)
-        with self._db(schreiben=True) as con:
+        with self.db(schreiben=True) as con:
             if not con.execute("UPDATE kunden SET status=?, geaendert=? WHERE kennung=?", (status, _jetzt(), kennung)).rowcount:
                 raise mandanten.MandantenFehler(f"Mandant „{kennung}“ unbekannt")
 
     def zustimmung_merken(self, kennung: str, dokument: str, version: str, nutzer: str) -> None:
         """Zustimmung zu AGB/AV-Vertrag mit Fassung (P8b-03); Einträge werden nur ergänzt, nie geändert."""
-        with self._db(schreiben=True) as con:
+        with self.db(schreiben=True) as con:
             con.execute("INSERT INTO zustimmungen (kennung, dokument, version, nutzer, zeit) VALUES (?,?,?,?,?)",
                         (kennung, dokument, version, nutzer, _jetzt()))
 
     def zustimmungen(self, kennung: str) -> list[dict]:
-        with self._db() as con:
+        with self.db() as con:
             return [dict(r) for r in con.execute("SELECT dokument, version, nutzer, zeit FROM zustimmungen WHERE kennung=? ORDER BY id", (kennung,))]

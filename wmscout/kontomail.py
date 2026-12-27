@@ -32,7 +32,8 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 log = logging.getLogger("scout.kontomail")
 
 DATEI = "konto-mails.sqlite"                         # unter daten/ der Plattform; bewusst nicht Teil der Sicherungen (enthält Einmal-Links)
-ARTEN = {"einladung": 7 * 24, "bestaetigung": 24, "passwort": 1, "test": 1}      # Stunden, die die Mail (bzw. ihr Link) höchstens gilt
+ARTEN = {"einladung": 7 * 24, "bestaetigung": 24, "passwort": 1, "test": 1,
+         "konto_vorhanden": 24, "freigeschaltet": 7 * 24, "registrierung_neu": 72}      # Stunden, die die Mail (bzw. ihr Link) höchstens gilt
 WARTEZEITEN = (60, 300, 900, 3600, 4 * 3600)         # Sekunden bis zum nächsten Versuch; danach gilt die Mail als fehlgeschlagen
 HAENGT_NACH = 600                                    # „in Arbeit“ ohne Ergebnis (Prozess abgebrochen) → erneut versuchen
 AUFBEWAHRUNG = 30 * 86400
@@ -45,6 +46,10 @@ _wecker = threading.Event()                          # neue Mail in diesem Proze
 
 class KontoMailFehler(ValueError):
     """Verständliche Meldung; es wurde nichts eingereiht bzw. gesendet."""
+
+
+class Mengengrenze(KontoMailFehler):
+    """Grenze des Absenders (Mandant bzw. Plattform) erreicht – anders als die Grenze je Empfängeradresse."""
 
 
 @dataclass(frozen=True)
@@ -107,7 +112,7 @@ def _einzeilig(wert, laenge: int = 80) -> str:
     return " ".join("".join(c if c.isprintable() else " " for c in str(wert or "")).split())[:laenge]
 
 
-def _anzeigetext(wert) -> str:
+def anzeigetext(wert) -> str:
     """Namen und Firmen kommen von Nutzern: Sie dürfen in einer Mail der Plattform keine fremde Adresse als Link erscheinen lassen."""
     t = unicodedata.normalize("NFKC", _einzeilig(wert)).replace("\u3002", ".")       # auch „evil。com“ und „evil．com“
     t = re.sub(r"[/\\:@<>]+", " ", t)
@@ -125,7 +130,7 @@ def erstelle(basis: Path, art: str, werte: dict) -> tuple[str, str]:
     """(Betreff, Text) aus ``vorlagen/konto_mails/<art>.txt``; die erste Zeile der Vorlage ist der Betreff."""
     if art not in ARTEN:
         raise KontoMailFehler(f"Unbekannte Konto-Mail: {art}")
-    sauber = {k: _link_pruefen(str(v)) if k == "link" else _anzeigetext(v) for k, v in werte.items()}
+    sauber = {k: _link_pruefen(str(v)) if k == "link" else anzeigetext(v) for k, v in werte.items()}
     env = Environment(loader=FileSystemLoader(str(basis / "vorlagen" / "konto_mails")), autoescape=False, undefined=StrictUndefined)  # nur Text
     kopf, _, text = env.get_template(f"{art}.txt").render(**sauber).partition("\n")
     return _einzeilig(kopf.removeprefix("Betreff:"), 200), text.strip() + "\n"
@@ -173,7 +178,7 @@ class Warteschlange:
         with self._db() as con:
             seit = jetzt - 86400
             if con.execute("SELECT COUNT(*) FROM konto_mails WHERE mandant=? AND erstellt>?", (mandant, seit)).fetchone()[0] >= max_je_tag:
-                raise KontoMailFehler(f"Mehr als {max_je_tag} Mails in 24 Stunden sind nicht möglich")
+                raise Mengengrenze(f"Mehr als {max_je_tag} Mails in 24 Stunden sind nicht möglich")
             if con.execute("SELECT COUNT(*) FROM konto_mails WHERE an_hash=? AND art=? AND erstellt>?", (h, art, seit)).fetchone()[0] >= MAX_JE_ADRESSE:
                 raise KontoMailFehler(f"An diese Adresse gingen in 24 Stunden schon {MAX_JE_ADRESSE} Mails")
             if bezug:

@@ -1,0 +1,7 @@
+{% extends "plattform_basis.html" %}
+{% block inhalt %}
+<h1>{{ text.titel }}</h1>
+<p class="leise klein">Version {{ text.version }}</p>
+<div class="text">{% for art, inhalt in absaetze %}{% if art == "h" %}<h2>{{ inhalt }}</h2>{% else %}<p>{{ inhalt }}</p>{% endif %}
+{% endfor %}</div>
+{% endblock %}

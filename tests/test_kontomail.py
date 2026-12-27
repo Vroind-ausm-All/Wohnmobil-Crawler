@@ -23,7 +23,7 @@ from wmscout import mandanten
 from wmscout.app import erstelle_server, erstelle_server_mandanten
 
 LINK = "https://a.test/einladung#GEHEIMES-TOKEN"
-WERTE = {"name": "Ben Beispiel", "firma": "Firma A", "eingeladen_von": "Anna", "link": LINK}
+WERTE = {"name": "Ben Beispiel", "firma": "Firma A", "eingeladen_von": "Anna", "link": LINK, "nr": "7"}
 AN = {"aktiv": True, "server": "smtp.example.de", "absender": "konto@scout.example.de"}
 T0 = 1_800_000_000.0
 
@@ -86,7 +86,7 @@ def test_jede_art_hat_vorlage_mit_link():
     for art in km.ARTEN:
         betreff, text = km.erstelle(BASIS, art, WERTE)
         assert betreff and "Betreff" not in text and "{{" not in betreff + text
-        assert (LINK in text) == (art != "test")
+        assert (LINK in text) == (art not in ("test", "registrierung_neu"))
     assert km.erstelle(BASIS, "einladung", WERTE)[0] == "Einladung zum Wohnmobil-Scout von Firma A"
     with pytest.raises(km.KontoMailFehler):
         km.erstelle(BASIS, "verkaeufer", WERTE)
@@ -98,7 +98,7 @@ def test_namen_koennen_weder_kopfzeilen_noch_fremde_links_einschleusen():
     betreff, text = km.erstelle(BASIS, "einladung", boese)
     assert "\n" not in betreff and "opfer@x.de" not in betreff + text and "boese.example" not in text and text.count("://") == 1
     km.nachricht(E, "ben@example.de", betreff, text)
-    assert km._anzeigetext("Müller & Söhne KG 2.0") == "Müller & Söhne KG 2.0"
+    assert km.anzeigetext("Müller & Söhne KG 2.0") == "Müller & Söhne KG 2.0"
     for link in ("http://a.test/x", "javascript:alert(1)", "https://a.test/x\nMehr", "https://a.test@boese.example/", "/einladung"):
         with pytest.raises(km.KontoMailFehler):
             km.erstelle(BASIS, "einladung", {**WERTE, "link": link})
