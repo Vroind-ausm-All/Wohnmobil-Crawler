@@ -41,6 +41,8 @@ def einordnen(methode: str, pfad: str) -> tuple[str, str | None] | None:
     if methode == "POST":
         if pfad in ("/api/login", "/api/logout", "/api/einladung"):
             return pfad.rsplit("/", 1)[1], None
+        if pfad in ("/api/passwort/vergessen", "/api/passwort/neu"):
+            return "passwort_" + pfad.rsplit("/", 1)[1], None        # P8b-04
         if pfad == "/api/einladung/pruefen":
             return None                                    # liest nur Name und Rolle zur Einladung (F4)
         m = _OBJEKT.search(pfad)

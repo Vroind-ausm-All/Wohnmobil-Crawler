@@ -162,11 +162,11 @@ def test_migration_v23_mit_altbestand_sichert_und_ist_idempotent(tmp_path):
     db = Datenbank(str(pfad))
     db.speichere_treffer(ANGEBOT, "Teilintegrierter")
     db.con.execute("DROP TABLE feldbestaetigungen")
-    db.con.execute("DELETE FROM schema_version WHERE version=24")
+    db.con.execute("DELETE FROM schema_version WHERE version>=24")
     db.con.execute("INSERT OR IGNORE INTO schema_version VALUES (23,'2026-11-08')")
     db.con.commit()
     db.con.close()
-    assert migrationen.migriere(pfad, tmp_path / "sicherungen") == [24]
+    assert migrationen.migriere(pfad, tmp_path / "sicherungen") == list(range(24, migrationen.AKTUELLE_VERSION + 1))
     kopien = list((tmp_path / "sicherungen").glob("*.sqlite"))
     assert len(kopien) == 1
     with sqlite3.connect(kopien[0]) as con:

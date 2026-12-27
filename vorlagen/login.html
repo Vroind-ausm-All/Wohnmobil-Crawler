@@ -20,6 +20,7 @@
     <label>Passwort<input name="passwort" type="password" autocomplete="current-password" required></label>
     <button class="knopf primaer" type="submit">Anmelden</button>
     <p id="fehler" class="fehler" role="alert"></p>
+    {% if passwort_vergessen %}<p><a href="/passwort">Passwort vergessen?</a></p>{% endif %}
   </form>
 </main>
 <script>

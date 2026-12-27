@@ -681,6 +681,17 @@ def cmd_nutzer(cfg, db, args):
     elif args.aktion == "passwort":
         ok = team.passwort_setzen(args.name, _neues_passwort(args.name))
         print("Passwort geändert – bestehende Anmeldungen wurden beendet." if ok else f"{args.name} nicht gefunden")
+    elif args.aktion == "email":
+        if args.email is None:
+            sys.exit("Aufruf: python scout.py nutzer email NAME --email ADRESSE   (--email \"\" entfernt sie)")
+        nid = next((n["id"] for n in team.nutzer_liste(nur_aktive=False, auch_haendler=True) if n["name"] == args.name), None)
+        try:
+            ok = nid is not None and team.email_setzen(nid, kontomail.adresse_pruefen(args.email) if args.email else None)
+        except ValueError as e:
+            sys.exit(f"Nicht gespeichert: {e}")
+        if not ok:
+            sys.exit(f"{args.name} nicht gefunden")
+        print("gespeichert" if args.email else "entfernt")
     elif args.aktion in ("sperren", "entsperren"):
         ok = team.nutzer_aktiv_setzen(args.name, args.aktion == "entsperren")
         print("gespeichert" if ok else f"{args.name} nicht gefunden")
@@ -951,11 +962,12 @@ def main():
     r.add_argument("--marktwert", type=int, help="eigener Marktwert (z. B. aus mobile.de/DAT) statt Vergleich")
     r.add_argument("--anschreiben", action="store_true", help="passendes Anschreiben mit ausgeben")
     n = sub.add_parser("nutzer", help="Team-Zugänge für die Handy-App verwalten")
-    n.add_argument("aktion", choices=["anlegen", "einladen", "liste", "passwort", "sperren", "entsperren"],
+    n.add_argument("aktion", choices=["anlegen", "einladen", "liste", "passwort", "email", "sperren", "entsperren"],
                    help="einladen: Zugang mit Einmal-Link anlegen – das Passwort legt der Eingeladene selbst fest")
     n.add_argument("name", nargs="?")
     n.add_argument("--rolle", choices=list(ROLLEN), default="mitarbeiter")
     n.add_argument("--telefon", help="Handynummer international, z. B. +491701234567 (für WhatsApp)")
+    n.add_argument("--email", help="nur Aktion email: Adresse für „Passwort vergessen“")
     n.add_argument("--standort", help="nur Rolle haendler: Name des Standorts (python scout.py standort anlegen …)")
     n.add_argument("--erneut", action="store_true", help="nur einladen: vorhandenen Zugang erneut einladen (Passwort wird beim Einlösen neu gesetzt)")
     st = sub.add_parser("standort", help="Standorte/Händler für das Händlerportal verwalten (prüfen = Zugang frei)")
