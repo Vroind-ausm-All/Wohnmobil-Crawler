@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#24524a">
+<link rel="icon" href="/static/icon-192.png">
+<title>Vertrag und Daten – {{ firma }}</title>
+<link rel="stylesheet" href="/static/mobil.css">
+<style>
+main{max-width:760px;margin:0 auto;padding:16px 16px 48px}
+nav.oben{display:flex;gap:12px;justify-content:flex-end;font-size:14px;flex-wrap:wrap}
+.menge{margin:12px 0} .menge div{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.menge progress{width:100%;height:10px;accent-color:#24524a} .menge.hinweis-stufe progress{accent-color:#a86a00} .menge.voll progress{accent-color:#a8322a}
+.karte p{margin:6px 0} .karte form .knopf,details .knopf{margin-top:8px} .ok{color:var(--gruen,#2f7d32)}
+</style>
+</head>
+<body>
+<main>
+  <nav class="oben"><a href="/">Ankaufsliste</a><a href="/einstellungen">Einstellungen</a><a href="/zugaenge">Zugänge</a></nav>
+  <h1>Vertrag und Daten</h1>
+  <p id="meldung" class="fehler" role="alert" tabindex="-1"></p>
+  {% macro tag(t) %}{{ t[8:10] }}.{{ t[5:7] }}.{{ t[:4] }}{% endmacro %}
+  {% if stand %}
+  <h2>Vertrag</h2>
+  <div class="karte">
+    <p><b>{{ {"test": "Testzeit", "aktiv": "Aktiv", "ueberfaellig": "Zahlung überfällig", "gesperrt": "Gesperrt, nur lesen", "gekuendigt": "Beendet, nur lesen"}.get(stand.status, stand.status) }}</b>{% if tarif %} · Tarif {{ tarif.name }}{% endif %}</p>
+    {% if hinweis %}<p>{{ hinweis }}</p>{% endif %}
+    {% if stand.status != "gekuendigt" %}
+    {% if stand.ende_am %}<button class="knopf klein" type="button" id="zurueck">Kündigung zurücknehmen</button>
+    {% else %}<details><summary>Vertrag kündigen</summary>
+      <p>Bis zum Vertragsende ändert sich nichts. Danach können Sie noch {{ fristen.loeschen_nach_tagen }} Tage lesen und exportieren, dann werden alle Daten gelöscht.</p>
+      <label>Vertragsende<input type="date" id="ende" value="{{ fruehestens }}" min="{{ fruehestens }}"></label>
+      <button class="knopf gefahr" type="button" id="kuendigen">Kündigen</button></details>{% endif %}{% endif %}
+  </div>
+  <h2>Verbrauch</h2>
+  <div class="karte">
+    {% for v in verbrauch %}
+    <div class="menge {{ {'hinweis': 'hinweis-stufe', 'voll': 'voll'}.get(v.stufe, '') }}"><div><span>{{ v.titel }}</span><span>{{ v.wert }}{% if v.grenze %} von {{ v.grenze }}{% endif %}</span></div>
+      {% if v.grenze %}<progress max="100" value="{{ v.prozent }}" aria-label="{{ v.titel }}: {{ v.prozent }} Prozent"></progress>{% endif %}
+      {% if v.stufe == 'voll' %}<p class="leise">Kontingent erreicht. {{ "Neues lässt sich erst mit einem größeren Tarif anlegen; Lesen, Export und laufende Vorgänge gehen weiter." if hart else "Es ist nichts gesperrt. Bitte sprechen Sie uns auf einen passenden Tarif an." }}</p>
+      {% elif v.stufe %}<p class="leise">Bald erreicht.</p>{% endif %}</div>
+    {% endfor %}
+    {% if not tarif %}<p class="leise">Für Ihren Vertrag gelten keine Mengengrenzen.</p>{% endif %}
+  </div>
+  {% endif %}
+  <h2>Daten exportieren</h2>
+  <div class="karte">
+    <p>Alle Daten Ihres Betriebs als ZIP-Datei: Inserate, Verkaufsanfragen, Besichtigungen, Ankäufe und Kosten als Tabellen (CSV und JSON), dazu Fotos und Dokumente. Passwörter sind nicht enthalten.</p>
+    <p class="leise">Die Datei enthält personenbezogene Daten. Bei vielen Fotos dauert es einen Moment, bis der Download beginnt.{% if stand and stand.export_am %} Letzter Export: {{ tag(stand.export_am) }}.{% endif %}</p>
+    <a class="knopf primaer" href="/api/konto/export" download>Export herunterladen</a>
+  </div>
+  <h2>Auskunft an Verkäufer</h2>
+  <div class="karte">
+    <p>Fragt ein Verkäufer nach seinen Daten (Art. 15 DSGVO), stellt diese Seite alles Gespeicherte zum Drucken zusammen.</p>
+    <form action="/auskunft"><label>Referenz der Verkaufsanfrage oder Adresse des Inserats<input name="suche" required maxlength="500" placeholder="z. B. VA-2026-0001" autocapitalize="none" autocomplete="off"></label>
+      <button class="knopf" type="submit">Auskunft zusammenstellen</button></form>
+  </div>
+</main>
+<script>
+(function(){
+  var TOKEN = {{ token|tojson }}, meldung = document.getElementById('meldung');
+  function sende(knopf, url, d){
+    knopf.disabled = true; meldung.textContent = '';
+    fetch(url, {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json','X-Scout-Token':TOKEN}, body:JSON.stringify(d)}).then(function(r){
+      if(r.status === 401){ location.href = '/login?weiter=%2Fkonto'; return; }
+      return r.json().catch(function(){ return {}; }).then(function(x){ if(!r.ok) throw new Error(x.fehler || ('Fehler ' + r.status)); location.reload(); });
+    }).catch(function(e){ knopf.disabled = false; meldung.textContent = e.message; meldung.focus(); });
+  }
+  var k = document.getElementById('kuendigen'), z = document.getElementById('zurueck');
+  if(k) k.onclick = function(){
+    var ende = document.getElementById('ende').value, t = ende.split('-');
+    if(!ende){ meldung.textContent = 'Bitte ein Datum wählen'; meldung.focus(); return; }
+    if(confirm('Vertrag zum ' + t[2] + '.' + t[1] + '.' + t[0] + ' kündigen?\n\nDanach können Sie nur noch lesen und exportieren. Anschließend werden alle Daten gelöscht.')) sende(k, '/api/konto/kuendigen', {ende: ende, bestaetigt: true});
+  };
+  if(z) z.onclick = function(){ if(confirm('Kündigung zurücknehmen? Der Vertrag läuft dann weiter.')) sende(z, '/api/konto/kuendigung-zurueck', {}); };
+})();
+</script>
+</body>
+</html>

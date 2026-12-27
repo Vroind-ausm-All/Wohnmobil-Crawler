@@ -24,7 +24,8 @@ from .. import betrieb
 from .. import registrierung as reg
 from ..mandanten import MandantenFehler
 from ..migrationen import MigrationsFehler
-from ..plattform import AKTIV, GESPERRT, Plattform, StatusKonflikt
+from ..lebenszyklus import AKTIONEN, Lebenszyklus
+from ..plattform import Plattform, StatusKonflikt
 from .api import STATIC, Antwort
 from .portal import STATISCH, PortalAnfrage
 from .sicherheit import LoginBremse
@@ -42,6 +43,7 @@ class BetriebKontext:
         self.e, self.uhr = betrieb.einstellungen(cfg), uhr
         self.p = {"vertrauter_proxy": False}                     # ``PortalAnfrage``: Weiterleitungs-Kopfzeilen nie glauben
         self.plattform, self.registrierungen = Plattform(cfg, basis), reg.Registrierungen(cfg, basis)
+        self.leben = Lebenszyklus(self.plattform)                # MandantenFehler bei falscher Konfiguration (kunden, tarife)
         self.zugaenge, self.bremse = betrieb.Zugaenge(self.plattform), LoginBremse(uhr=uhr)
         self.sitzungen: dict[str, dict] = {}
         self.sperre, self.aktion = threading.Lock(), threading.Lock()                   # Sitzungen bzw. eine Aktion nach der anderen
@@ -118,7 +120,8 @@ class BetriebAnfrage(PortalAnfrage):
         for a in antraege:
             a["tage"] = (heute - datetime.fromisoformat(a["bestaetigt"]).date()).days if a["bestaetigt"] else None
         return self.html(k.env.get_template("betrieb.html").render(
-            name=s["name"], csrf=s["csrf"], kunden=betrieb.uebersicht(k.plattform), zaehler=betrieb.ZAEHLER, protokoll=k.plattform.protokoll(50),
+            name=s["name"], csrf=s["csrf"], kunden=betrieb.uebersicht(k.leben), tarife=k.leben.tarife["liste"], heute=heute.isoformat(),
+            zaehler=betrieb.ZAEHLER, protokoll=k.plattform.protokoll(50),
             antraege=[a for a in antraege if a["status"] == reg.BESTAETIGT], unbestaetigt=sum(a["status"] == reg.UNBESTAETIGT for a in antraege),
             erinnern=ERINNERN_TAGE, monat=f"{heute:%m/%Y}"))
 
@@ -134,11 +137,13 @@ class BetriebAnfrage(PortalAnfrage):
         if self.pfad == "/api/abmelden":
             self.k.sitzung_beenden(self.token)
             return self.json(200, {"ok": True})
-        if m := re.fullmatch(r"/api/kunden/([a-z0-9-]{1,40})/(sperren|entsperren)", self.pfad):
-            von, nach = (AKTIV, GESPERRT) if m.group(2) == "sperren" else (GESPERRT, AKTIV)
+        if self.pfad == "/api/wartung":
             with self.k.aktion:
-                self.k.plattform.wechseln(m.group(1), von, nach, s["name"])
-            return self.json(200, {"ok": True})
+                erg = self.k.leben.wartung()
+            return self.json(200, {"ok": not erg["fehler"], "gewechselt": len(erg["gewechselt"]), "fehler_bei": erg["fehler"]})
+        if m := re.fullmatch(r"/api/kunden/([a-z0-9-]{1,40})/([a-z-]{1,30})", self.pfad):
+            with self.k.aktion:
+                return self.json(200, self.kunde_aendern(m.group(1), m.group(2), daten, s["name"]))
         if m := re.fullmatch(r"/api/registrierungen/([0-9]{1,15})/(freigeben|ablehnen)", self.pfad):
             nr = int(m.group(1))
             with self.k.aktion:
@@ -152,6 +157,30 @@ class BetriebAnfrage(PortalAnfrage):
                     raise Antwort(400, "ungültige Kennung")
                 return self.json(200, self.k.registrierungen.freigeben(nr, (wunsch or "").strip() or None, s["name"]))
         raise Antwort(404, "nicht gefunden")
+
+    def kunde_aendern(self, kennung: str, aktion: str, daten: dict, wer: str) -> dict:
+        """Lebenszyklus eines Kunden (P8b-08, P8c-01/02)."""
+        leben = self.k.leben
+        if aktion in AKTIONEN:
+            return {"ok": True, "status": leben.aktion(kennung, aktion, wer)}
+        if aktion == "tarif":
+            tarif = daten.get("tarif")
+            if not isinstance(tarif, str):
+                raise Antwort(400, "ungültiger Tarif")
+            leben.tarif_setzen(kennung, tarif or None, wer)
+        elif aktion == "kuendigen":
+            if not isinstance(daten.get("ende"), str):
+                raise Antwort(400, "Vertragsende fehlt")
+            return {"ok": True, "ende": leben.kuendigen(kennung, wer, daten["ende"], sofort=True)}
+        elif aktion == "kuendigung-zurueck":
+            leben.kuendigung_zuruecknehmen(kennung, wer)
+        elif aktion == "loeschen":
+            if daten.get("bestaetigt") != kennung:
+                raise Antwort(400, "Löscht alle Daten des Kunden endgültig – zur Bestätigung die Kennung eingeben")
+            return {"ok": True, **leben.loeschen(kennung, wer, daten.get("unterlagen_uebergeben") is True)}
+        else:
+            raise Antwort(404, "nicht gefunden")
+        return {"ok": True}
 
     def anmelden(self, daten: dict):
         k, name, passwort = self.k, daten.get("name"), daten.get("passwort")

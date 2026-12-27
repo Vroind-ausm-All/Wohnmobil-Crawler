@@ -23,7 +23,7 @@ from wmscout import mandanten
 from wmscout.app import erstelle_server, erstelle_server_mandanten
 
 LINK = "https://a.test/einladung#GEHEIMES-TOKEN"
-WERTE = {"name": "Ben Beispiel", "firma": "Firma A", "eingeladen_von": "Anna", "link": LINK, "nr": "7"}
+WERTE = {"datum": "01.02.2027", "name": "Ben Beispiel", "firma": "Firma A", "eingeladen_von": "Anna", "link": LINK, "nr": "7"}
 AN = {"aktiv": True, "server": "smtp.example.de", "absender": "konto@scout.example.de"}
 T0 = 1_800_000_000.0
 
@@ -86,7 +86,7 @@ def test_jede_art_hat_vorlage_mit_link():
     for art in km.ARTEN:
         betreff, text = km.erstelle(BASIS, art, WERTE)
         assert betreff and "Betreff" not in text and "{{" not in betreff + text
-        assert (LINK in text) == (art not in ("test", "registrierung_neu"))
+        assert (LINK in text) == (art not in ("test", "registrierung_neu", "geloescht"))
     assert km.erstelle(BASIS, "einladung", WERTE)[0] == "Einladung zum Wohnmobil-Scout von Firma A"
     with pytest.raises(km.KontoMailFehler):
         km.erstelle(BASIS, "verkaeufer", WERTE)

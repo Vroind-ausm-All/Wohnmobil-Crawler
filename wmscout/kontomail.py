@@ -33,7 +33,7 @@ log = logging.getLogger("scout.kontomail")
 
 DATEI = "konto-mails.sqlite"                         # unter daten/ der Plattform; bewusst nicht Teil der Sicherungen (enthält Einmal-Links)
 ARTEN = {"einladung": 7 * 24, "bestaetigung": 24, "passwort": 1, "test": 1,
-         "konto_vorhanden": 24, "freigeschaltet": 7 * 24, "registrierung_neu": 72}      # Stunden, die die Mail (bzw. ihr Link) höchstens gilt
+         "konto_vorhanden": 24, "freigeschaltet": 7 * 24, "registrierung_neu": 72, "geloescht": 7 * 24}  # Stunden, die Mail bzw. Link höchstens gilt
 WARTEZEITEN = (60, 300, 900, 3600, 4 * 3600)         # Sekunden bis zum nächsten Versuch; danach gilt die Mail als fehlgeschlagen
 HAENGT_NACH = 600                                    # „in Arbeit“ ohne Ergebnis (Prozess abgebrochen) → erneut versuchen
 AUFBEWAHRUNG = 30 * 86400
@@ -193,6 +193,12 @@ class Warteschlange:
         log.info("Konto-Mail %d (%s) eingereiht", nr, art)
         _wecker.set()
         return nr
+
+    def vergessen(self, mandant: str) -> None:
+        """Kunde gelöscht (P8b-08): keine Adressen, Links und Prüfwerte seiner Mails behalten."""
+        if self.pfad.exists():
+            with self._db() as con:
+                con.execute("DELETE FROM konto_mails WHERE mandant=?", (mandant,))
 
     def leeren(self) -> None:
         """Versand ausgeschaltet: nichts mehr senden und keine Adressen und Links liegen lassen (QA M2)."""

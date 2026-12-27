@@ -400,9 +400,9 @@ def test_migration_von_v2_mit_altbestand(grund, tmp_path, monkeypatch):
     p.wurzel.mkdir(exist_ok=True)
     shutil.copy(tmp_path / "alt.sqlite", p.pfad)
     assert p.kunden()["firma-a"]["tarif"] == "T1" and p.bedienter_mandant("a.test") == ("firma-a", False) and p.protokoll() == []
-    assert len(list((p.wurzel / plattform.SICHERUNGEN).glob("*vor-v3*"))) == 1
+    assert len(list((p.wurzel / plattform.SICHERUNGEN).glob("*vor-v4*"))) == 1
     p.kunden()
-    assert len(list((p.wurzel / plattform.SICHERUNGEN).glob("*vor-v3*"))) == 1                            # zweites Öffnen: nichts zu tun
+    assert len(list((p.wurzel / plattform.SICHERUNGEN).glob("*vor-v4*"))) == 1                            # zweites Öffnen: nichts zu tun
 
 
 def test_kein_start_ohne_zugang_und_passwortregeln(grund, tmp_path):

@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="/static/mobil.css">
 <style>main{max-width:960px} body{padding-bottom:16px} .karte{overflow-wrap:anywhere} .werte{display:flex;flex-wrap:wrap;gap:4px 18px;margin:6px 0;font-size:14px}
 .werte span{color:var(--mute)} .reihe>.knopf{flex:0 1 auto} .reihe label{margin:0;flex:1 1 220px} .tag{white-space:nowrap;overflow-wrap:normal;flex:none} table{width:100%;border-collapse:collapse;font-size:14px}
-td,th{text-align:left!important;vertical-align:top;padding:4px 8px 4px 0;border-bottom:1px solid var(--line);overflow-wrap:break-word}</style>
+td,th{text-align:left!important;vertical-align:top;padding:4px 8px 4px 0;border-bottom:1px solid var(--line);white-space:normal!important;overflow-wrap:anywhere}</style>
 </head>
 <body>
 <header class="kopf"><span class="marke">Betreiber-Verwaltung</span><span>{{ name }}</span><button class="knopf klein" id="abmelden" type="button">Abmelden</button></header>
@@ -33,27 +33,54 @@ td,th{text-align:left!important;vertical-align:top;padding:4px 8px 4px 0;border-
 {% else %}<p class="leise">Keine Registrierung wartet auf Freischaltung.</p>{% endfor %}
 {% if unbestaetigt %}<p class="leise">{{ unbestaetigt }} weitere {{ "hat" if unbestaetigt == 1 else "haben" }} die E-Mail-Adresse noch nicht bestätigt.</p>{% endif %}
 
-<h2>Kunden ({{ kunden|length }})</h2>
-{% set namen = {"aktiv": ("aktiv", "gruen"), "gesperrt": ("gesperrt, nur lesen", "rot"), "wartet": ("wird freigeschaltet", "gelb"), "anlage": ("Anlegen abgebrochen", "gelb")} %}
-{% for k in kunden %}
+{% set aktuelle = kunden|rejectattr("status", "equalto", "geloescht")|list %}
+<h2>Kunden ({{ aktuelle|length }})</h2>
+{% set faellig = kunden|selectattr("wechsel")|list %}
+{% if faellig %}<div class="karte"><p>Bei {{ faellig|length }} {{ "Kunden ist eine Frist" if faellig|length == 1 else "Kunden sind Fristen" }} abgelaufen. Das erledigt sonst die tägliche Wartung.</p><button class="knopf klein" type="button" id="wartung">Fällige Wechsel ausführen</button></div>{% endif %}
+{% set namen = {"aktiv": ("aktiv", "gruen"), "test": ("Testzeit", "gruen"), "ueberfaellig": ("Zahlung überfällig", "gelb"), "gekuendigt": ("beendet, nur lesen", "rot"), "gesperrt": ("gesperrt, nur lesen", "rot"), "wartet": ("wird freigeschaltet", "gelb"), "anlage": ("Anlegen abgebrochen", "gelb")} %}
+{% for k in aktuelle %}
 <section class="karte" data-kunde="{{ k.kennung }}" data-name="{{ k.name }}">
   <div class="zeile"><span class="titel">{{ k.name }}</span><span class="tag {{ namen.get(k.status, ('', ''))[1] }}">{{ namen.get(k.status, (k.status, ''))[0] }}</span></div>
   <p class="leise">{{ k.kennung }} · {{ k.hosts|join(", ") or "keine Adresse" }}</p>
   <div class="werte">
-    <div><span>Tarif</span> {{ k.tarif or "–" }}</div><div><span>Kunde seit</span> {{ tag(k.angelegt) }}</div>
+    <div><span>Tarif</span> {{ tarife[k.tarif].name if k.tarif in tarife else k.tarif or "–" }}</div><div><span>Kunde seit</span> {{ tag(k.angelegt) }}</div>
     <div><span>Letzte Anmeldung</span> {{ tag(k.letzte_anmeldung) }}</div><div><span>Zugänge</span> {{ "–" if k.nutzer is none else k.nutzer }}</div>
     <div><span>Speicher</span> {{ mb(k.speicher) }}</div>
   </div>
   {% if k.lesbar %}<div class="werte"><div><span>{{ monat }}:</span></div>{% for z, titel in zaehler.items() %}<div><span>{{ titel }}</span> {{ "–" if k.zaehler[z] is none else k.zaehler[z] }}</div>{% endfor %}</div>
   {% else %}<p class="leise">Nutzungszahlen sind noch nicht vorhanden oder nicht lesbar.</p>{% endif %}
-  {% if k.status == "aktiv" %}<button class="knopf klein gefahr" type="button" data-sperren>Sperren</button>
-  {% elif k.status == "gesperrt" %}<button class="knopf klein" type="button" data-entsperren>Entsperren</button>{% endif %}
+  {% if k.voll %}<p class="leise">Kontingent: {% for v in k.voll %}{{ v.titel }} {{ v.wert }} von {{ v.grenze }}{{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
+  {% if k.ende_am and k.status != "gekuendigt" %}<p>Gekündigt zum {{ tag(k.ende_am) }}.</p>{% endif %}
+  {% if k.status == "test" and k.frist %}<p>Testzeit bis {{ tag(k.frist) }}.</p>{% elif k.status == "ueberfaellig" and k.frist %}<p>Zahlungsfrist bis {{ tag(k.frist) }}, danach nur lesen.</p>
+  {% elif k.status == "gekuendigt" %}<p>Vertragsende {{ tag(k.ende_am) }}. {% if k.loeschen %}<b>Die Löschung ist fällig.</b>{% else %}Lesen und Export bis {{ tag(k.frist) }}, danach löschen.{% endif %} Letzter Export: {{ tag(k.export_am) }}.</p>
+  {% if k.unterlagen %}<p class="fehler">Der Kunde hat Ankäufe, aber seit Vertragsende keinen Export geladen (Aufbewahrung 10 Jahre).</p>{% endif %}{% endif %}
+  {% if k.status not in ("wartet", "anlage") %}
+  <div class="reihe">
+    {% if k.status in ("test", "ueberfaellig", "gekuendigt") %}<button class="knopf klein" type="button" data-aktion="aktivieren">{{ {"test": "Auf aktiv setzen", "ueberfaellig": "Zahlung ist da"}.get(k.status, "Vertrag wieder aufnehmen") }}</button>{% endif %}
+    {% if k.status == "aktiv" %}<button class="knopf klein" type="button" data-aktion="ueberfaellig">Zahlung überfällig</button>{% endif %}
+    {% if k.status == "gesperrt" %}<button class="knopf klein" type="button" data-entsperren>Entsperren</button>
+    {% elif k.status != "gekuendigt" %}<button class="knopf klein gefahr" type="button" data-sperren>Sperren</button>{% endif %}
+    {% if k.loeschen %}<button class="knopf klein gefahr" type="button" data-loeschen{% if k.unterlagen %} data-unterlagen="1"{% endif %}>Daten löschen</button>{% endif %}
+  </div>
+  <details><summary>Tarif{% if k.status != "gekuendigt" %} und Kündigung{% endif %}</summary>
+    <div class="reihe" style="align-items:flex-end"><label>Tarif<select data-tarifwahl><option value="">ohne Grenzen</option>{% for t, w in tarife.items() %}<option value="{{ t }}"{% if t == k.tarif %} selected{% endif %}>{{ w.name }}</option>{% endfor %}</select></label>
+      <button class="knopf klein" type="button" data-tarif>Tarif speichern</button></div>
+    {% if k.status != "gekuendigt" %}{% if k.ende_am %}<button class="knopf klein" type="button" data-aktion="kuendigung-zurueck">Kündigung zurücknehmen</button>
+    {% else %}<div class="reihe" style="align-items:flex-end"><label>Letzter Vertragstag<input type="date" min="{{ heute }}" data-ende></label><button class="knopf klein gefahr" type="button" data-kuendigen>Kündigung eintragen</button></div>{% endif %}{% endif %}
+  </details>{% endif %}
 </section>
 {% else %}<p class="leise">Noch keine Kunden.</p>{% endfor %}
 
+{% for k in kunden if k.status == "geloescht" %}{% if loop.first %}<h2>Gelöschte Kunden</h2>{% endif %}
+<section class="karte" data-kunde="{{ k.kennung }}" data-name="{{ k.name }}"><p>{{ k.name }} · {{ k.kennung }} · {% if k.geloescht_am %}gelöscht am {{ tag(k.geloescht_am) }}{% else %}<b>Löschen wurde abgebrochen</b>{% endif %}</p>
+  {% if k.loeschen %}<button class="knopf klein gefahr" type="button" data-loeschen>Löschen abschließen</button>{% endif %}</section>{% endfor %}
+
 <h2>Protokoll</h2>
 {% set aktionen = {"gesperrt": "Kunde gesperrt", "entsperrt": "Kunde entsperrt", "freigeschaltet": "Registrierung freigeschaltet", "abgelehnt": "Registrierung abgelehnt",
-  "angelegt": "Kunde angelegt", "anmeldung": "angemeldet", "anmeldung_fehlgeschlagen": "Anmeldung fehlgeschlagen", "zugang_gesetzt": "Zugang gesetzt", "zugang_geloescht": "Zugang gelöscht"} %}
+  "angelegt": "Kunde angelegt", "anmeldung": "angemeldet", "anmeldung_fehlgeschlagen": "Anmeldung fehlgeschlagen", "zugang_gesetzt": "Zugang gesetzt", "zugang_geloescht": "Zugang gelöscht",
+  "aktiviert": "Kunde auf aktiv gesetzt", "ueberfaellig": "Zahlung überfällig", "tarif_gesetzt": "Tarif gesetzt", "kuendigung": "Kündigung", "kuendigung_zurueck": "Kündigung zurückgenommen",
+  "vertrag_beendet": "Vertrag beendet", "test_abgelaufen": "Testzeit abgelaufen", "zahlungsfrist_abgelaufen": "Zahlungsfrist abgelaufen, gesperrt", "export": "Datenexport geladen",
+  "loeschung_begonnen": "Löschung begonnen", "geloescht": "Alle Daten gelöscht"} %}
 <table><thead><tr><th>Zeit</th><th>Wer</th><th>Aktion</th></tr></thead><tbody>
 {% for p in protokoll %}<tr><td>{{ tag(p.zeit) }} {{ p.zeit[11:16] }}</td><td>{{ p.wer }}</td><td>{{ aktionen.get(p.aktion, p.aktion) }}{% if p.objekt %}: {{ p.objekt }}{% endif %}</td></tr>
 {% endfor %}</tbody></table>
@@ -74,6 +101,23 @@ td,th{text-align:left!important;vertical-align:top;padding:4px 8px 4px 0;border-
     if(confirm(s.dataset.name + ' sperren?\n\nAlle Zugänge können dann nur noch lesen. Das gilt sofort; laufende Auktionen enden trotzdem zu ihrer Zeit. Es geht keine Nachricht an den Kunden.')) los(b, '/api/kunden/' + s.dataset.kunde + '/sperren');
   });
   jeder('[data-entsperren]', function(b, s){ if(confirm(s.dataset.name + ' entsperren?')) los(b, '/api/kunden/' + s.dataset.kunde + '/entsperren'); });
+  var FRAGE = {aktivieren: 'auf aktiv setzen? Testzeit, Zahlungsfrist oder Vertragsende entfallen.', ueberfaellig: 'als überfällig eintragen? Der Inhaber sieht einen Hinweis, nach der Zahlungsfrist ist nur noch Lesen möglich.',
+    'kuendigung-zurueck': ': Kündigung zurücknehmen?'};
+  function kunde(s, was){ return '/api/kunden/' + s.dataset.kunde + '/' + was; }
+  jeder('[data-aktion]', function(b, s){ if(confirm(s.dataset.name + ' ' + FRAGE[b.dataset.aktion])) los(b, kunde(s, b.dataset.aktion)); });
+  jeder('[data-tarif]', function(b, s){ los(b, kunde(s, 'tarif'), {tarif: s.querySelector('[data-tarifwahl]').value}); });
+  jeder('[data-kuendigen]', function(b, s){
+    var ende = s.querySelector('[data-ende]').value, t = ende.split('-');
+    if(!ende){ meldung.textContent = 'Bitte den letzten Vertragstag wählen'; meldung.focus(); return; }
+    if(confirm(s.dataset.name + ' zum ' + t[2] + '.' + t[1] + '.' + t[0] + ' kündigen?\n\nDanach ist nur noch Lesen und Exportieren möglich, später werden die Daten gelöscht. Es geht keine Nachricht an den Kunden.')) los(b, kunde(s, 'kuendigen'), {ende: ende});
+  });
+  jeder('[data-loeschen]', function(b, s){
+    if(b.dataset.unterlagen && !confirm('Der Kunde hat Ankäufe, aber seit Vertragsende keinen Export geladen.\n\nSind die Kaufunterlagen übergeben oder ist mit dem Kunden geklärt, dass sie nicht mehr gebraucht werden?')) return;
+    var k = prompt('Alle Daten von ' + s.dataset.name + ' endgültig löschen?\n\nDas lässt sich nicht rückgängig machen. Zur Bestätigung die Kennung „' + s.dataset.kunde + '“ eingeben:');
+    if(k !== null) los(b, kunde(s, 'loeschen'), {bestaetigt: k.trim(), unterlagen_uebergeben: !!b.dataset.unterlagen},
+      function(x){ alert('Gelöscht.' + (x.mail ? ' Der Kunde erhält eine Bestätigung per E-Mail.' : ' Es geht KEINE E-Mail hinaus. Bitte dem Kunden die Löschung selbst bestätigen.')); });
+  });
+  var w = document.getElementById('wartung'); if(w) w.onclick = function(){ los(w, '/api/wartung'); };
   jeder('[data-freigeben]', function(b, s){
     var kennung = s.querySelector('input').value.trim();
     if(confirm('Mit der Kennung „' + kennung + '“ freischalten? Sie lässt sich später nicht ändern.')) los(b, '/api/registrierungen/' + s.dataset.antrag + '/freigeben', {kennung: kennung},

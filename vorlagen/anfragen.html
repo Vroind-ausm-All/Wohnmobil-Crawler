@@ -179,7 +179,8 @@ var TOKEN = {{ token | tojson }}, STATUS = {{ status | tojson }}, KANAELE = {{ k
         '<div class="karte"><h3>Verkäufer</h3><p>' + esc(a.name) + ' · ' + esc(a.plz) + ' ' + esc(a.ort || '') + '</p><p>' +
         (a.telefon ? '<a href="tel:' + esc(a.telefon) + '">' + esc(a.telefon) + '</a> ' : '') + (a.email ? '<a href="mailto:' + esc(a.email) + '">' + esc(a.email) + '</a>' : '') + '</p>' +
         '<p class="leise">Einwilligung am ' + datum(a.einwilligung_am) + ' (Text ' + esc(a.einwilligung_version) + ')</p>' +
-        (INHABER && a.status !== 'zurueckgezogen' ? '<button class="knopf klein" data-widerruf="1">Widerruf: personenbezogene Daten löschen</button>' : '') + '</div>' +
+        (INHABER && a.status !== 'zurueckgezogen' ? '<button class="knopf klein" data-widerruf="1">Widerruf: personenbezogene Daten löschen</button> ' : '') +
+        (INHABER ? '<a class="knopf klein" target="_blank" rel="noopener" href="/auskunft?suche=' + encodeURIComponent(a.referenz) + '">Auskunft (Art. 15 DSGVO)</a>' : '') + '</div>' +
         '<div class="karte"><h3>Zustand</h3>' + (a.maengel.length ? '<p>' + a.maengel.map(function(m){ return '⚠ ' + esc(m.text); }).join('<br>') + '</p>' : '<p class="leise">Keine Mängel angegeben.</p>') +
         (a.beschreibung ? '<p style="white-space:pre-wrap">' + esc(a.beschreibung) + '</p>' : '') +
         (a.fotos.length ? '<div class="fotos">' + a.fotos.map(function(f){ var u = '/anfrage-fotos/' + a.id + '/' + encodeURIComponent(f.datei); return '<a href="' + u + '" target="_blank" rel="noopener"><img src="' + u + '" alt="Foto"></a>'; }).join('') + '</div>' : '<p class="leise">Keine Fotos.</p>') + '</div>' +

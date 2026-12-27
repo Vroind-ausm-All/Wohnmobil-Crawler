@@ -24,7 +24,8 @@ from jinja2 import TemplateError
 from . import kontomail, mandanten
 from .datenbank import Datenbank, wal_aktiv
 from .mandanten import MandantenFehler
-from .plattform import AKTIV, ANLAGE, KOMMANDOZEILE, RESERVIERT, WARTET, Plattform
+from .lebenszyklus import Lebenszyklus
+from .plattform import ANLAGE, KOMMANDOZEILE, RESERVIERT, WARTET, Plattform
 from .sicherung import sicherung_ordner
 from .team import TeamSpeicher, hash_passwort, pruefe_passwort
 
@@ -312,6 +313,7 @@ class Registrierungen:
         domain = self.p["kunden_domain"]
         if not domain:
             raise RegistrierungsFehler("plattform → kunden_domain fehlt (config.yaml)")
+        beginn = Lebenszyklus(self.plattform, lambda: self.uhr().date()).beginn()            # Testzeit und Tarif; falsche Angaben vor dem Anlegen melden
         self.plattform.abgleich(streng=False)
         with self.plattform.db(schreiben=True) as con:
             r = con.execute("SELECT * FROM registrierungen WHERE id=?", (nr,)).fetchone()
@@ -340,7 +342,7 @@ class Registrierungen:
             con.executemany("INSERT INTO zustimmungen (kennung, dokument, version, nutzer, zeit) VALUES (?,?,?,?,?)",
                             [(kennung, dok, fassung, r["name"], r["erstellt"])
                              for dok, fassung in (("agb", r["agb"]), ("av", r["av"]), ("unternehmer", r["agb"]))])
-            con.execute("UPDATE kunden SET status=?, geaendert=? WHERE kennung=?", (AKTIV, z, kennung))
+            self.plattform.aendern(con, kennung, **beginn)
             self.plattform.protokolliere(con, wer, "freigeschaltet", f"Nr. {nr} → {kennung}")
         log.info("Registrierung %d freigeschaltet: Mandant „%s“", nr, kennung)
         mail = False

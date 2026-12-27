@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Auskunft {{ a.titel }} – {{ firma.firma }}</title>
+<style>
+  body{font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;color:#111;background:#fff;margin:0}
+  .seite{max-width:820px;margin:0 auto;padding:24px 20px 90px}
+  h1{font-size:22px;margin:0} h2{font-size:15px;margin:22px 0 6px;padding-bottom:4px;border-bottom:2px solid #24524a;color:#24524a}
+  .kopf{display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px} .leise{color:#555;font-size:12.5px}
+  table{width:100%;border-collapse:collapse;table-layout:fixed} td,th{padding:5px 6px;border-bottom:1px solid #ddd;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+  th{width:34%;font-weight:600} td{white-space:pre-wrap}
+  .pruefen{background:#fdf3d8;border:1px solid #d9b95b;padding:10px 12px;border-radius:6px;margin:0 0 20px} .pruefen ul{margin:6px 0 0;padding-left:20px}
+  .leiste{position:fixed;left:16px;right:16px;bottom:16px;display:flex;justify-content:space-between}
+  .leiste a,.leiste button{background:#24524a;color:#fff;border:1px solid #24524a;border-radius:10px;padding:12px 18px;font:inherit;font-weight:600;text-decoration:none}
+  .leiste a{background:#fff;color:#24524a}
+  @media print{.leiste,.pruefen{display:none}.seite{padding:0}h2{break-after:avoid}tr{break-inside:avoid}}
+</style>
+</head>
+<body>
+<div class="seite">
+  <div class="pruefen"><b>Vor dem Weitergeben prüfen</b> (dieser Kasten wird nicht gedruckt)
+    <ul>
+      <li>Ist die anfragende Person wirklich die betroffene? Nur an die hier gespeicherten Kontaktdaten antworten oder die Identität prüfen.</li>
+      {% if a.mehrere %}<li>Mehrere Einträge haben dieselbe E-Mail-Adresse oder Telefonnummer. Gehören sie alle zu dieser Person?</li>{% endif %}
+      <li>Notizen und Texte können Angaben über andere Personen enthalten. Diese vor der Weitergabe schwärzen.</li>
+      <li>Nicht enthalten sind Ihre eigenen Kalkulationen, Namen von Mitarbeitern, das Zugriffsprotokoll und Datensicherungen. Fotos und Dokumente sind nur gezählt; eine Kopie legen Sie bei Bedarf selbst bei.</li>
+      <li>Die Antwort ist innerhalb eines Monats fällig. Zwecke und Fristen unten sind eine Vorlage, keine Rechtsberatung.</li>
+    </ul></div>
+  <div class="kopf"><div><h1>Auskunft über gespeicherte Daten</h1><p class="leise">nach Art. 15 DSGVO · {{ a.titel }} · Stand {{ stand }}</p></div>
+    <div><b>{{ firma.firma }}</b><br>{{ firma.ansprechpartner }}<br>{{ firma.telefon }}<br>{{ firma.ort }}</div></div>
+  {% for t in a.abschnitte %}<h2>{{ t.titel }}</h2>
+  <table>{% for name, wert in t.zeilen %}<tr><th scope="row">{{ name }}</th><td>{{ wert }}</td></tr>{% else %}<tr><td>Keine Angaben gespeichert.</td></tr>{% endfor %}</table>{% endfor %}
+  <h2>Zweck, Herkunft und Dauer</h2>
+  <table>
+    <tr><th scope="row">Zweck</th><td>Bewertung und möglicher Ankauf des Fahrzeugs, Kontakt dazu; bei einem Kauf Abwicklung und Nachweis des Kaufvertrags</td></tr>
+    <tr><th scope="row">Herkunft</th><td>{{ a.quelle }}</td></tr>
+    <tr><th scope="row">Empfänger</th><td>Mitarbeiter des Betriebs{% if a.frist == 'verkaufsanfragen' %}, bei Einwilligung angeschlossene Standorte{% endif %}, der technische Betreiber der Software als Auftragsverarbeiter</td></tr>
+    <tr><th scope="row">Speicherdauer</th><td>{% if monate %}{{ monate }} Monate nach der letzten {{ "Änderung" if a.frist == 'verkaufsanfragen' else "Aktivität" }}, dann werden die persönlichen Angaben entfernt{% else %}bis der Zweck entfällt{% endif %}; Kaufunterlagen {{ jahre or 10 }} Jahre ab Ende des Kalenderjahres</td></tr>
+    <tr><th scope="row">Automatisierte Entscheidungen</th><td>keine; über einen Ankauf entscheidet immer ein Mensch</td></tr>
+    <tr><th scope="row">Ihre Rechte</th><td>Berichtigung, Löschung, Einschränkung der Verarbeitung, Widerspruch, Datenübertragbarkeit, Widerruf einer Einwilligung für die Zukunft und Beschwerde bei einer Datenschutz-Aufsichtsbehörde</td></tr>
+  </table>
+</div>
+<div class="leiste"><a href="{{ zurueck }}">Zurück</a><button type="button" id="drucken">Drucken / PDF</button></div>
+<script>document.getElementById('drucken').onclick = function(){ window.print(); };</script>
+</body>
+</html>
