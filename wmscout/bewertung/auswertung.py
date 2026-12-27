@@ -22,7 +22,7 @@ from .. import verhandlung
 from .deal_score import einstellungen as deal_einstellungen
 from ..verfuegbarkeit import ergaenze as ergaenze_verfuegbarkeit
 from ..verfuegbarkeit import offline_nach_tagen
-from .anschreiben import Anschreiber, betrag_im_brief, euro, hinweise, sperrgrund
+from .anschreiben import Anschreiber, euro, hinweise, sperrgrund
 from .neuigkeit import einstellungen as neuigkeit_einstellungen
 from .neuigkeit import neuigkeit
 from .rechner import Bewertung, Rechner, Vergleichsliste
@@ -293,7 +293,7 @@ def bewerte_zeilen(cfg: dict, basis: Path, mit_preis: list[dict], aktive: list[d
         neuig = neuigkeit(a, b, bereit, ausblenden, jetzt, neu_e, sperre)
         zeilen.append({
             "a": a, "b": b, "sperre": sperre, "ausblenden": ausblenden, "hinweise": hinweise(a, b), "brief": brief, "ust": round(ust / 10) * 10,
-            "brief_betrag": betrag_im_brief(a, b),
+            "brief_betrag": schreiber.betrag(a, b),
             "bereit": bereit,
             # frisch eingegangen / Preis deutlich gesenkt / dadurch jetzt im Rahmen: Rang für „Neuigkeiten zuerst“, ohne Wirkung (P4-03)
             "neuigkeit": neuig,

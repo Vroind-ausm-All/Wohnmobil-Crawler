@@ -20,7 +20,12 @@ Konfigurationsfehler nie auf die Daten einer anderen Firma zeigen, und eine verg
 fremden Daten liefern: Jede Firma hat ihre eigene Datei, eigene Zugänge, eigenes Audit-Protokoll, eigene Live-Ereignisse und
 eigene Nutzungszähler.
 
-**Nicht geerbt** werden aus `config.yaml`: die Adresse (`app.oeffentliche_url`, `app.erlaubte_hosts`) und die Versandwege
+**Einstellungen in der Oberfläche (P8b-05):** Der Inhaber ändert Firmendaten, Texte, Bewertung, Filter und Benachrichtigungen unter
+„Einstellungen“ selbst. Das liegt in der Datenbank des Mandanten und geht `mandant.yaml` und `config.yaml` vor; „Grundwert“ hebt es auf.
+Versandkonten, Adressen, Quellen und Fristen bleiben in den Dateien beim Betreiber.
+
+**Nicht geerbt** werden aus `config.yaml`: Ansprechpartner, Telefon, Ort und Postleitzahl (seit P8b-05: leer, bis der Mandant sie angibt; ohne
+Postleitzahl keine Entfernungen), die Adresse (`app.oeffentliche_url`, `app.erlaubte_hosts`) und die Versandwege
 WhatsApp und E-Mail (bleiben aus, bis der Mandant sie in `mandant.yaml` selbst einträgt) – sonst sendete ein Mandant über das
 Konto der Hauptfirma. Alles andere (Bewertung, Suchen, Anschreiben-Vorlage …) gilt wie in `config.yaml`, solange `mandant.yaml`
 nichts anderes sagt.

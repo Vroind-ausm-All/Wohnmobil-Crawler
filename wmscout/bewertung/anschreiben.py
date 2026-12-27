@@ -268,14 +268,14 @@ def betrag_aus_text(text: str | None) -> int | None:
     return int(treffer[-1].replace(".", "")) if treffer else None
 
 
-def nachfass_kontext(a: dict, b, cfg: dict) -> dict:
-    """Wie kontext(), plus Datum des Erstkontakts, Preissenkung und das jetzt passende Angebot."""
+def nachfass_kontext(a: dict, b, cfg: dict, neu: int | None) -> dict:
+    """Wie kontext(), plus Datum des Erstkontakts, Preissenkung und das jetzt passende Angebot. ``neu``: Betrag, den der Brief nennt oder None –
+    nennt er keinen, „steht“ auch keiner (Q2-H1)."""
     k = kontext(a, b, cfg)
     kontaktiert = a.get("kontaktiert_am") or ""
     altes = a.get("angebot_betrag") or betrag_aus_text(a.get("anschreiben_text"))
     preis = a.get("preis")
     gesenkt = bool(a.get("preis_geaendert_am") and a["preis_geaendert_am"] > max(kontaktiert, a.get("nachgefasst_am") or ""))
-    neu = betrag_im_brief(a, b)                  # nennt der Brief keinen Betrag, „steht“ auch keiner (Q2-H1)
     if gesenkt and altes and preis and preis <= altes:
         fall, angebot = "zusage", preis
     elif altes and neu and neu > altes:
@@ -292,6 +292,8 @@ def nachfass_kontext(a: dict, b, cfg: dict) -> dict:
 
 # ---------- eigene Texte der Firma (P8b-05, ADR-077)
 MAX_VORLAGE = 6_000
+MAX_BRIEF = 10_000                               # erzeugter Text; begrenzt, was ein Mandant dem gemeinsamen Server aufbürdet
+STEUERZEICHEN = re.compile("[\x00-\x08\x0b-\x1f\x7f\u2028\u2029\ud800-\udfff]")
 # Felder für eigene Texte: alles aus kontext()/nachfass_kontext() außer max_ek – der höchste Einkaufspreis geht den Verkäufer nichts an
 FELDER_BRIEF = frozenset((
     "anrede", "name", "titel", "fahrzeug", "zum_fahrzeug", "ihr_fahrzeug", "marke", "modell", "art", "art_plural", "ez_jahr", "alter", "alters_stufe",
@@ -311,22 +313,36 @@ def _umgebung(loader=None) -> Environment:
     return env
 
 
+def _vorhanden(x):
+    """Eine fehlende Angabe ist in eigenen Texten ein Fehler – sonst stünde „None“ im Brief."""
+    if x is None or isinstance(x, bool):
+        raise ValueError("Angabe fehlt")
+    return x
+
+
 def eigene_vorlage(text: str, nachfass: bool = False):
     """Text einer Firma als Vorlage; ``ValueError`` mit verständlicher Meldung bei unbekannten Feldern oder nicht erlaubten Bausteinen."""
     if len(text) > MAX_VORLAGE:
         raise ValueError(f"Höchstens {MAX_VORLAGE:,} Zeichen".replace(",", "."))
     env, felder = _umgebung(), FELDER_NACHFASS if nachfass else FELDER_BRIEF
+    env.finalize = _vorhanden
+    env.filters.update(euro=lambda x: euro(_vorhanden(x)), tsd=lambda x: tsd(_vorhanden(x)))
     try:
-        baum = env.parse(text)
+        try:
+            baum = env.parse(text)
+        except ValueError as e:                      # Python liest keine Zahlen mit tausenden Stellen
+            raise ValueError("Der Text enthält eine zu lange Zahl") from e
         offen = [(baum, 0)]
         while offen:
             k, tiefe = offen.pop()
             if type(k) not in _KNOTEN or tiefe > 40:
-                raise ValueError(f"Zeile {k.lineno}: Erlaubt sind nur Felder wie {{{{ fahrzeug }}}} und Bedingungen mit if")
+                raise ValueError((f"Zeile {k.lineno}: " if k.lineno else "") + "Erlaubt sind nur Felder wie {{ fahrzeug }} und Bedingungen mit if")
             if isinstance(k, nodes.Name) and k.name not in felder:
                 raise ValueError(f"Zeile {k.lineno}: Das Feld „{k.name[:40]}“ gibt es nicht")
             if isinstance(k, nodes.Filter) and (k.name not in ("euro", "tsd") or k.args or k.kwargs or k.dyn_args or k.dyn_kwargs):
                 raise ValueError(f"Zeile {k.lineno}: Nach dem Strich sind nur euro und tsd erlaubt")
+            if isinstance(k, nodes.Const) and isinstance(k.value, (int, float)) and abs(k.value) > 10_000_000:
+                raise ValueError(f"Zeile {k.lineno}: Die Zahl ist zu groß")
             offen += [(kind, tiefe + 1) for kind in k.iter_child_nodes()]
         return env.from_string(text)
     except TemplateError as e:
@@ -345,25 +361,36 @@ def _beispiele(cfg: dict, nachfass: bool) -> list[dict]:
     voll.update(mit_angebot=True, erstangebot=voll["erstangebot"] or 35000)
     karg = {**kontext({**a, "ez_jahr": None, "km": None, "marke": None, "modell": None, "titel": None, "fahrzeug": None, "vb": False, "ort": None},
                       None, cfg)}
-    basis = [{**voll, "ampel": "gruen"}, {**voll, "ampel": "gelb", "vb": False}, {**voll, "ampel": "rot"}, karg]
+    ohne = {**voll, "mit_angebot": False, "erstangebot": None}                             # z. B. Ausland: kein Betrag im Brief (F14, ADR-022)
+    basis = [{**voll, "ampel": "gruen"}, {**voll, "ampel": "gelb", "vb": False}, {**voll, "ampel": "rot", "anrede": "Hallo Kim,", "name": "Kim"},
+             ohne, karg]
     if not nachfass:
         return basis
     mehr = {"kontaktiert_datum": "14.10.", "preis_vorher": 44900, "nachfass_nr": 1}
     return [{**k, **mehr, "preis_gesenkt": fall == "zusage", "fall": fall, "angebot": None if fall == "ohne" else k["erstangebot"]}
-            for fall in ("steht", "zusage", "erhoeht", "ohne") for k in (basis if fall == "ohne" else basis[:3])]
+            for fall in ("steht", "zusage", "erhoeht", "ohne") for k in (basis[3:] if fall == "ohne" else basis[:3])]
 
 
 def pruefe_vorlage(cfg: dict, basis: Path, text: str, nachfass: bool = False) -> str:
     """Text gegen mehrere Beispielfahrzeuge ausführen; Rückgabe: Vorschau. ``ValueError`` bei Fehlern."""
     vorlage = eigene_vorlage(text, nachfass)
     try:
-        texte = [Anschreiber._aufraeumen(vorlage.render(**k)) for k in _beispiele(cfg, nachfass)]
+        texte = [vorlage.render(**k) for k in _beispiele(cfg, nachfass)]
     except Exception as e:  # noqa: BLE001 – z. B. ein Zahlenvergleich mit einem Feld, das leer sein kann
-        raise ValueError("Der Text passt nicht zu jedem Fahrzeug: Felder wie ez_jahr oder erstangebot können leer sein – vorher mit "
-                         "{% if ez_jahr %} prüfen") from e
-    if not all(texte):
+        raise ValueError("Der Text passt nicht zu jedem Fahrzeug: Felder wie marke, ez_jahr oder erstangebot können leer sein – vorher mit "
+                         "{% if marke %} prüfen") from e
+    return [_eigenen_pruefen(t) for t in texte][0]
+
+
+def _eigenen_pruefen(text: str) -> str:
+    """Erzeugter eigener Text, aufgeräumt; ``ValueError``, wenn er leer, zu lang oder nicht darstellbar ist."""
+    if len(text) > MAX_BRIEF:
+        raise ValueError(f"Der fertige Text wird zu lang (höchstens {MAX_BRIEF:,} Zeichen)".replace(",", "."))
+    if STEUERZEICHEN.search(text):
+        raise ValueError("Der fertige Text enthält unzulässige Zeichen")
+    if not (text := Anschreiber._aufraeumen(text)):
         raise ValueError("Der Text wäre bei manchen Fahrzeugen leer")
-    return texte[0]
+    return text
 
 
 def _pfade(cfg: dict, basis: Path) -> tuple[Path, Path]:
@@ -396,15 +423,24 @@ class Anschreiber:
 
     def nachfass(self, a: dict, b) -> tuple[str, int | None]:
         """(Nachfass-Text, darin genannter Betrag)"""
-        k = nachfass_kontext(a, b, self.gesamt_cfg)
-        return self._erstelle(self.eigen_nachfass, self.nachfass_vorlage, k), k["angebot"]
+        k = nachfass_kontext(a, b, self.gesamt_cfg, self.betrag(a, b))
+        text = self._erstelle(self.eigen_nachfass, self.nachfass_vorlage, k)
+        return text, k["angebot"] if self._nennt(self.eigen_nachfass, text, k["angebot"]) else None
+
+    def betrag(self, a: dict, b) -> int | None:
+        """``betrag_im_brief``, aber nur, wenn ein eigener Text ihn auch nennt: Gespeichert wird nur, was der Verkäufer gelesen hat."""
+        betrag = betrag_im_brief(a, b)
+        return betrag if betrag is None or not self.eigen or self._nennt(self.eigen, self.text(a, b), betrag) else None
+
+    @staticmethod
+    def _nennt(eigen, text: str, betrag: int | None) -> bool:
+        return not eigen or betrag is None or re.search(rf"(?<![\d.]){re.escape(tsd(betrag))}(?![\d.]*\d)", text) is not None
 
     def _erstelle(self, eigen, mitgeliefert, k: dict) -> str:
         """Eigener Text; passt er zu diesem Fahrzeug nicht, der mitgelieferte – ein einzelnes Inserat darf die Liste nicht verhindern."""
         if eigen:
             try:
-                if text := self._aufraeumen(eigen.render(**k)):
-                    return text
+                return _eigenen_pruefen(eigen.render(**{**k, "erstangebot": k["erstangebot"] if k["mit_angebot"] else None}))
             except Exception as e:  # noqa: BLE001
                 log.warning("Eigener Text für ein Fahrzeug nicht verwendbar (%s) – mitgelieferter Text", type(e).__name__)
         return self._aufraeumen(mitgeliefert.render(**k))

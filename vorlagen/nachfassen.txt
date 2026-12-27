@@ -28,5 +28,7 @@ Ist das Fahrzeug noch zu haben? Dann mache ich Ihnen gern ein konkretes Angebot 
 Wenn es für Sie passt: Wann wäre eine Besichtigung in {{ ort_kurz }} möglich? Zahlung sofort, Abholung und Abmeldung übernehmen wir.
 
 Viele Grüße
+{% if ansprechpartner %}
 {{ ansprechpartner }}
-{{ firma }} · {{ telefon }}
+{% endif %}
+{{ firma }}{% if telefon %} · {{ telefon }}{% endif %}

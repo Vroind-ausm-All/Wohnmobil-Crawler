@@ -14,7 +14,7 @@ from tests.daten import BASIS
 from tests.test_cli import _scout
 from tests.test_handy import Client
 from tests.test_kontomail import mserver, w  # noqa: F401 – Fixtures
-from wmscout import benachrichtigung, migrationen
+from wmscout import benachrichtigung, mandanten, migrationen
 from wmscout import firmeneinstellungen as fe
 from wmscout.bewertung import anschreiben as an
 from wmscout.bewertung.rechner import Rechner
@@ -162,19 +162,22 @@ def test_eigener_text(cfg, e):
     "{% if ez_jahr %}offen", "{{ firma", "{% filter upper %}a{% endfilter %}", "{{ " + "(" * 2000 + "firma" + ")" * 2000 + " }}",
     "{% if vb %}" * 150 + "a" + "{% endif %}" * 150, "{{ " + "not " * 1200 + "vb }}", "{{ " + "9" * 5000 + " }}",
     "{% if ez_jahr > 2000 %}a{% endif %}b", "{{ km | tsd }}",
-    "{% if vb %}a{% endif %}", "{{ alter + 1 }}", "a" * 6001, "{% extends 'login.html' %}", "{% raw %}"], ids=lambda x: x[:25])
+    "Ihr {{ marke }}", "{{ vb }}", "{{ name }}", "{{ '\\ud800' }}a", "{{ '\\x00' }}a", "{{ 1e308 | tsd }}", "{{titel}}" * 600,
+    "{% autoescape true %}a{% endautoescape %}", "{% if vb %}a{% endif %}", "{{ alter + 1 }}", "a" * 6001,
+    "{% extends 'login.html' %}", "{% raw %}"], ids=lambda x: x[:25])
 def test_nicht_erlaubte_texte(cfg, e, text):
     beginn = time.monotonic()
     with pytest.raises(fe.EinstellungsFehler) as f:
         e.speichere({"anschreiben.vorlage_text": text}, None)
-    assert f.value.felder["anschreiben.vorlage_text"] and time.monotonic() - beginn < 3 and "vorlage_text" not in cfg["anschreiben"]
+    meldung = f.value.felder["anschreiben.vorlage_text"]
+    assert meldung and "None" not in meldung and "digits" not in meldung and time.monotonic() - beginn < 3 and "vorlage_text" not in cfg["anschreiben"]
 
 
 def test_felder_entsprechen_dem_kontext(cfg):
     a = auto()
     b = Rechner(cfg).bewerte(a, [])
     assert set(an.kontext(a, b, cfg)) - {"max_ek"} == an.FELDER_BRIEF
-    assert set(an.nachfass_kontext(a, b, cfg)) - {"max_ek"} == an.FELDER_NACHFASS
+    assert set(an.nachfass_kontext(a, b, cfg, None)) - {"max_ek"} == an.FELDER_NACHFASS
 
 
 def test_unpassender_text_verhindert_die_liste_nicht(cfg, caplog):
@@ -193,6 +196,66 @@ def test_vorschau(k, anna):
     assert not [a for a in k.audit.liste() if "vorschau" in a["pfad"]]
 
 
+def test_eigener_text_nennt_nur_erlaubte_betraege(cfg, e):
+    """F14/ADR-022 gelten auch für eigene Texte; „steht weiterhin“ nur, wenn ein Betrag genannt wurde."""
+    kontakt = {"kontaktiert_am": "2026-10-01T10:00:00"}
+    e.speichere({"anschreiben.vorlage_text": "Hallo{% if erstangebot %}, ich biete {{ erstangebot | euro }}{% endif %}"}, None)
+    a, s = auto(), an.Anschreiber(cfg, BASIS)
+    b = Rechner(cfg).bewerte(a, [])
+    assert s.text(a, b) == f"Hallo, ich biete {an.euro(b.erstangebot)}" and s.betrag(a, b) == b.erstangebot
+    fremd = {**a, "ausland": "FR"}
+    assert s.text(fremd, b) == "Hallo" and s.betrag(fremd, b) is None
+    e.speichere({"anschreiben.vorlage_text": "Hallo, ist das Fahrzeug noch da?"}, None)
+    s = an.Anschreiber(cfg, BASIS)
+    text, betrag = s.nachfass({**a, **kontakt}, b)
+    assert s.betrag(a, b) is None and betrag is None and "€" not in text and "noch zu haben" in text
+    text, betrag = s.nachfass({**a, **kontakt, "angebot_betrag": 30000}, b)                               # selbst vermerktes Angebot zählt weiter
+    assert betrag == 30000 and "30.000 €" in text
+    e.speichere({"nachfassen.vorlage_text": "Noch da?"}, None)
+    assert an.Anschreiber(cfg, BASIS).nachfass({**a, **kontakt, "angebot_betrag": 30000}, b) == ("Noch da?", None)
+
+
+def test_mandant_sieht_keine_kontaktdaten_der_hauptfirma(cfg, tmp_path):
+    cfg["mandanten"] = {"ordner": str(tmp_path / "mandanten")}
+    cfg["email"].update(aktiv=True, empfaenger="chef@hauptfirma.example")
+    cfg["whatsapp"]["empfaenger_treffer"] = ["+491719999999"]
+    cfg["anschreiben"].update(ansprechpartner="Haupt Chef", telefon="0711 999999", ort="Hauptort", plz="70173")
+    mandanten.anlegen(cfg, tmp_path, "firma-n", "Firma N", "https://n.test")
+    m = mandanten.mandant_cfg(cfg, tmp_path, "firma-n")
+    db = Datenbank(str(tmp_path / "n.sqlite"))
+    text = json.dumps(fe.Firmeneinstellungen(m, db, BASIS).uebersicht(), ensure_ascii=False)
+    for x in ("hauptfirma", "9999999", "Haupt Chef", "0711 999999", "Hauptort", "70173"):
+        assert x not in text
+    a = auto()
+    brief = an.Anschreiber(m, BASIS).text(a, Rechner(m).bewerte(a, []))
+    assert "Ankäufer (Firma N)." in brief and brief.endswith("Viele Grüße\nFirma N") and cfg["email"]["empfaenger"] == "chef@hauptfirma.example"
+    db.con.close()
+
+
+def test_postfach_import_rechnet_mit_den_einstellungen(cfg, tmp_path, monkeypatch):
+    import scout
+    cfg["mandanten"] = {"ordner": str(tmp_path / "mandanten")}
+    mandanten.anlegen(cfg, tmp_path, "firma-n", "Firma N", "https://n.test")
+    m = mandanten.mandant_cfg(cfg, tmp_path, "firma-n")
+    db = Datenbank(m["ausgabe"]["datenbank"])
+    fe.Firmeneinstellungen(m, db, BASIS).speichere({"rechner.ziel_marge_prozent": 30}, None)
+    db.con.close()
+    benutzt = []
+    monkeypatch.setattr(scout, "eingang_pruefen", lambda *a: None)
+    monkeypatch.setattr(scout.Importer, "importiere_mails", lambda *a: {"dateien": 1, "neu": 0, "preis": 0, "bekannt": 0})
+    monkeypatch.setattr(scout, "bewerte_alle", lambda c, *a, **k: benutzt.append(c["rechner"]["ziel_marge_prozent"]) or [])
+    fehler = []
+    scout._postfach_einlesen(cfg, ["firma-n"], fehler)
+    assert fehler == [] and benutzt == [0.3]
+
+
+def test_csrf(k, anna):
+    anna.csrf = "falsch"
+    for pfad, d in ((URL, {"werte": {"anschreiben.ort": "Ulm"}}), (URL + "/vorschau", {"schluessel": "anschreiben.vorlage_text", "text": "a"})):
+        assert anna("POST", pfad, d)[0] == 403
+    assert k.cfg["anschreiben"]["ort"] != "Ulm"
+
+
 # ---------------------------------------------------------------- Start, andere Prozesse, Suchlauf
 def test_neustart_und_unbrauchbare_eintraege(cfg, db, caplog):
     roh = copy.deepcopy(cfg)
@@ -205,7 +268,17 @@ def test_neustart_und_unbrauchbare_eintraege(cfg, db, caplog):
     fe.Firmeneinstellungen(neu, db, BASIS)
     assert neu["anschreiben"].pop("ort") == "Ulm" and neu["nachfassen"].pop("nach_tagen") == 7
     roh["anschreiben"].pop("ort"), roh["nachfassen"].pop("nach_tagen")
-    assert neu == roh and caplog.text.count("gilt nicht") == 4                                           # Grundwerte, Start gelingt
+    assert neu == roh and caplog.text.count("passt nicht") == 4                                           # Grundwerte, Start gelingt
+
+
+def test_nach_aenderung_der_datei_kein_widerspruch(cfg, db, caplog):
+    roh = copy.deepcopy(cfg)
+    fe.Firmeneinstellungen(cfg, db, BASIS).speichere({"filter.preis_min": 100_000}, None)
+    db.con.execute("INSERT INTO einstellungen (schluessel, wert, geaendert_am) VALUES ('whatsapp.empfaenger_treffer', '[\"0170 12a4567\"]', '2026-12-27')")
+    roh["filter"]["preis_max"] = 50_000
+    e = fe.Firmeneinstellungen(roh, db, BASIS)
+    assert roh["filter"]["preis_min"] == 5000 and "filter.preis_min" in caplog.text and "12a4567" not in caplog.text
+    assert e.speichere({"filter.preis_min": None}, None) == ["filter.preis_min"]                         # übergangene Einträge lassen sich entfernen
 
 
 def test_portal_uebernimmt_aenderungen_ohne_neustart(cfg, db, tmp_path):

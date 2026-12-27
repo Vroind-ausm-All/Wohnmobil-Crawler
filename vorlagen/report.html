@@ -795,7 +795,7 @@ var P25A = {{ 'true' if differenzbesteuerung else 'false' }};
   }
   var VORBEHALT = 'vorbehaltlich einer Besichtigung mit kurzer Probefahrt und sofern der Zustand Ihrer Beschreibung entspricht';
   function antwortText(art, x, y){
-    var gruss = '\n\nViele Grüße\n' + SIGNATUR.ansprechpartner + '\n' + SIGNATUR.firma + ' · ' + SIGNATUR.telefon;
+    var gruss = '\n\nViele Grüße\n' + (SIGNATUR.ansprechpartner ? SIGNATUR.ansprechpartner + '\n' : '') + SIGNATUR.firma + (SIGNATUR.telefon ? ' · ' + SIGNATUR.telefon : '');
     var start = 'Hallo,\n\nvielen Dank für Ihre Rückmeldung. ';
     if(art === 'zusage') return start + eur(x) + ' passen für mich – ' + VORBEHALT + '. Wann würde Ihnen ein Termin passen? Zahlung sofort, Abholung und Abmeldung übernehmen wir.' + gruss;
     if(art === 'mitte') return start + eur(x) + ' sind mir für das Fahrzeug leider etwas zu viel. Treffen wir uns in der Mitte bei ' + eur(y) + '? Das gilt ' + VORBEHALT + ' – dann können wir kurzfristig abwickeln: Zahlung sofort, Abholung durch uns.' + gruss;

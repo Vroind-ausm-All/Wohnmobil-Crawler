@@ -24,7 +24,9 @@ from .normalisierung.geo import plz_bekannt
 from .schalter import pruefe_eingaenge
 
 log = logging.getLogger("scout")
-_STEUERZEICHEN = re.compile("[\x00-\x08\x0b-\x1f\x7f\u2028\u2029\ud800-\udfff]")
+_STEUERZEICHEN = anschreiben.STEUERZEICHEN
+PAARE = (("filter.preis_min", "filter.preis_max", "„Preis ab“ muss kleiner sein als „Preis bis“"),
+         ("rechner.ampel.gruen_bis", "rechner.ampel.gelb_bis", "Grün muss vor Gelb enden"))
 
 
 class _FEHLT:
@@ -263,13 +265,26 @@ class Firmeneinstellungen:
                 wert = f.pruefe(json.loads(r["wert"]))
                 if f.typ == "vorlage":
                     anschreiben.eigene_vorlage(wert, VORLAGEN[f.schluessel])
-            except ValueError as e:
-                if r["schluessel"] not in self._gemeldet:
-                    self._gemeldet.add(r["schluessel"])
-                    log.warning("Einstellung %s aus der Oberfläche gilt nicht (%s) – Grundwert aus config.yaml", r["schluessel"][:60], e)
+            except ValueError:
+                self._warne(r["schluessel"])
                 continue
             erg[f.schluessel] = (wert, r["geaendert_am"], r["name"])
+        for unten, oben, _ in PAARE:                       # z. B. weil config.yaml später geändert wurde
+            if (unten in erg or oben in erg) and not self._geordnet(*(erg[s][0] if s in erg else self._grund[s] for s in (unten, oben))):
+                for s in (unten, oben):
+                    if erg.pop(s, None):
+                        self._warne(s)
         return erg
+
+    def _warne(self, schluessel: str):
+        """Einmal je Prozess und ohne den Wert: Er kann eine Telefonnummer oder Adresse sein."""
+        if schluessel not in self._gemeldet:
+            self._gemeldet.add(schluessel)
+            log.warning("Einstellung %s aus der Oberfläche passt nicht (mehr) – es gilt der Grundwert aus config.yaml", ascii(schluessel)[1:61])
+
+    @staticmethod
+    def _geordnet(unten, oben) -> bool:
+        return not all(isinstance(x, (int, float)) for x in (unten, oben)) or unten < oben
 
     def uebernehmen(self) -> bool:
         """Gespeicherte Werte in die Konfiguration übernehmen; True, wenn sich etwas geändert hat (z. B. durch einen anderen Prozess)."""
@@ -328,8 +343,8 @@ class Firmeneinstellungen:
             pruefe_gesamt(probe, self.basis)
         except ValueError as e:
             raise EinstellungsFehler({"": str(e)}) from e
-        vorher = {s: w for s, (w, _, _) in self._gespeichert().items()}
-        geaendert = [s for s, wert in neu.items() if vorher.get(s) != wert]
+        vorher = dict(tuple(r) for r in self.con.execute("SELECT schluessel, wert FROM einstellungen"))      # auch nicht mehr gültige
+        geaendert = [s for s, wert in neu.items() if vorher.get(s) != (None if wert is None else json.dumps(wert, ensure_ascii=False))]
         jetzt = datetime.now().isoformat(timespec="seconds")
         with self.db.transaktion():
             for s in geaendert:
@@ -343,12 +358,8 @@ class Firmeneinstellungen:
         return geaendert
 
     def _zusammenhaenge(self, cfg: dict, neu: dict):
-        def wert(s):
-            w = _lies(cfg, FELDER[s].pfad)
-            return w if isinstance(w, (int, float)) else 0
-        for unten, oben, text in (("filter.preis_min", "filter.preis_max", "„Preis ab“ muss kleiner sein als „Preis bis“"),
-                                  ("rechner.ampel.gruen_bis", "rechner.ampel.gelb_bis", "Grün muss vor Gelb enden")):
-            if (unten in neu or oben in neu) and wert(unten) >= wert(oben):
+        for unten, oben, text in PAARE:
+            if (unten in neu or oben in neu) and not self._geordnet(*(_lies(cfg, FELDER[s].pfad) for s in (unten, oben))):
                 raise EinstellungsFehler({unten if unten in neu else oben: text})
         if neu.get("filter.ez_ab_jahr") and neu["filter.ez_ab_jahr"] > date.today().year:
             raise EinstellungsFehler({"filter.ez_ab_jahr": "Das Jahr liegt in der Zukunft"})

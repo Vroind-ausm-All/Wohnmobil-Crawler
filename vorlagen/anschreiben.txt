@@ -21,7 +21,7 @@
 -#}
 {{ anrede }}
 
-ich habe Ihr Inserat {{ zum_fahrzeug }}{% if ez_jahr %} (EZ {{ ez_jahr }}{% if km_text %}, {{ km_text }}{% endif %}){% endif %} gesehen und interessiere mich ernsthaft dafür. Damit Sie gleich Bescheid wissen: Ich schreibe Ihnen als gewerblicher Ankäufer ({{ firma }}, {{ firmen_ort }}).
+ich habe Ihr Inserat {{ zum_fahrzeug }}{% if ez_jahr %} (EZ {{ ez_jahr }}{% if km_text %}, {{ km_text }}{% endif %}){% endif %} gesehen und interessiere mich ernsthaft dafür. Damit Sie gleich Bescheid wissen: Ich schreibe Ihnen als gewerblicher Ankäufer ({{ firma }}{% if firmen_ort %}, {{ firmen_ort }}{% endif %}).
 
 {{ ihr_fahrzeug }} passt gut zu dem, was unsere Kunden suchen.{% if ausstattung %} Die Ausstattung mit {{ ausstattung }} ist für uns ein klares Plus.{% endif %}{% if gepflegt %} Schön, dass Sie {{ gepflegt }} erwähnen – das spricht für ein gepflegtes Fahrzeug.{% endif %}
 
@@ -49,5 +49,7 @@ Wenn das für Sie infrage kommt: Wann würde Ihnen eine Besichtigung in {{ ort_k
 Und falls nicht – kein Problem, dann viel Erfolg beim Verkauf!
 
 Viele Grüße
+{% if ansprechpartner %}
 {{ ansprechpartner }}
-{{ firma }} · {{ telefon }}
+{% endif %}
+{{ firma }}{% if telefon %} · {{ telefon }}{% endif %}

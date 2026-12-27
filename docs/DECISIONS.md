@@ -1759,3 +1759,28 @@ Format: Kontext · Entscheidung · Alternativen · Folgen. Status: **gilt**, **v
 * **Folgen / offen:** Höchstens fünf solcher Mails je Adresse, Firma und Stunde. Wer sie mutwillig von mehreren Anschlüssen auslöst, verhindert
   weitere bis zu einer Stunde; so lange gelten die zugestellten Links. Je Firma sind es höchstens 200 am Tag (Vierfaches von `max_je_tag`). Eingetragene Adressen werden nicht bestätigt; der Inhaber muss auf Tippfehler achten. Bei registrierten Kunden
   (P8b-03) wird die bestätigte Adresse des Inhabers bei der Freischaltung übernommen.
+
+## ADR-077 – Einstellungen in der Oberfläche: feste Liste, Überlagerung, eigene Texte mit Positivliste · angenommen (27.12.2026)
+
+* **Kontext:** P8b-05 (ADR-070). Kunden ohne Zugriff auf den Server konnten weder Firmendaten noch Marge oder Anschreiben ändern.
+* **Entscheidung:**
+  1. **Feste Liste änderbarer Werte mit Grenzen** in `wmscout/firmeneinstellungen.py`. Nicht dabei sind Versandkonten, Adressen, Pfade, Quellen
+     und Fristen: Sie betreffen Server, Recht oder Kosten und bleiben beim Betreiber.
+  2. **Nur Abweichungen werden gespeichert** (Tabelle `einstellungen`, Schema v26). Entspricht ein Wert dem Grundwert, entfällt der Eintrag;
+     spätere Änderungen an `config.yaml` oder `mandant.yaml` wirken dann weiter.
+  3. **Die lebende Konfiguration wird an Ort und Stelle geändert**, je Eintrag. So gilt eine Änderung sofort, ohne die Stellen umzubauen, die
+     sich auf sie beziehen. Das Portal läuft als eigener Prozess und übernimmt Änderungen je Anfrage, ein Suchlauf arbeitet bis zum Ende mit
+     der Fassung vom Beginn.
+  4. **Alles oder nichts**, mit denselben Prüfungen wie beim Start. Ein später unbrauchbarer Eintrag wird mit Warnung übergangen: Die App
+     startet immer.
+  5. **Eigene Anschreiben sind Vorlagen mit Positivliste:** Felder, Bedingungen und die Filter `euro`/`tsd`, sonst nichts – keine Schleifen,
+     Aufrufe, Attribute oder Rechnungen. Den Text schreibt ein Kunde, ausgeführt wird er auf dem gemeinsamen Server. Vor dem Speichern läuft
+     er gegen Beispielfahrzeuge; passt er später zu einem Inserat nicht (Angabe fehlt, Ergebnis zu lang), gilt dort der mitgelieferte Text.
+     Der höchste Einkaufspreis ist als Feld nicht verfügbar. Ohne Betrag im Brief (Ausland, unbekannte Art) bleibt auch `erstangebot` leer,
+     und als Angebot gespeichert wird nur ein Betrag, den der Text wirklich nennt (QA B3).
+  6. **Audit je Einstellung ohne Werte**, weil sie Telefonnummern und Adressen enthalten können.
+  7. **Mandanten erben keine Kontaktdaten mehr:** Ansprechpartner, Telefon, Ort, Postleitzahl und Empfänger von Treffer-Mail und WhatsApp der
+     Hauptfirma bleiben leer, bis der Mandant eigene angibt (QA B1). Vorher standen sie in seinen Anschreiben.
+* **Folgen / offen:** Ohne eigene Postleitzahl berechnet ein Mandant keine Entfernungen; der Einrichtungsassistent (P8b-06) fragt sie ab.
+  Der Inhaber verantwortet den Inhalt eigener Texte; der Hinweis auf den gewerblichen Ankäufer wird empfohlen, nicht
+  erzwungen. Versandt wird weiterhin nichts automatisch.

@@ -4,6 +4,20 @@ Nur tatsächlich ausgeführte Prüfungen. Nicht Ausgeführtes steht unter „nic
 
 ---
 
+## P8b-05 – Einstellungen in der Oberfläche (27.12.2026) · REVIEW
+
+| Prüfung | Ergebnis |
+|---|---|
+| Vollsuite (Linux, Python 3.13), nach den QA-Korrekturen, in drei parallelen Teilen | 3049 passed (989 + 997 + 1063) |
+| `tests/test_einstellungen.py` (Grenzen, sofortige Wirkung, Rechte, CSRF, Audit, eigene Texte und Umgehungsversuche, Portal, Postfach-Import, CLI, Mandanten, Gleichzeitigkeit, Migration v25 → v26) | 93 passed (in Vollsuite) |
+| Klicktest in Chromium, 1200 und 375 px, nach den QA-Korrekturen (Vorschau, abgelehnter Wert, Speichern, Grundwert) | in Ordnung, keine Überbreite; Konsole nur das erwartete 400 beim abgelehnten Wert |
+| `ruff check .` | grün |
+| QA-Review (qa-security-reviewer) | Freigabe mit Auflagen; B1–B8 behoben, Korrekturen nicht erneut durch QA geprüft |
+| Echter Mail- und WhatsApp-Versand | **nicht geprüft** |
+| Windows | **nicht geprüft** (CI nach dem Push) |
+
+---
+
 ## P8b-04 – Passwort vergessen (27.12.2026) · REVIEW
 
 | Prüfung | Ergebnis |

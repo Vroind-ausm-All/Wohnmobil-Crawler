@@ -589,6 +589,7 @@ def _postfach_einlesen(cfg, kennungen: list[str], fehler: list[str]) -> dict:
                 continue
             db = Datenbank(str(BASIS / m["ausgabe"]["datenbank"]), str(sicherung_ordner(m, BASIS)), wal=wal_aktiv(m))
             try:
+                Firmeneinstellungen(m, db, BASIS)            # sonst stünden im Bewertungsverlauf andere Beträge als in der App
                 start = datetime.now().isoformat(timespec="seconds")
                 imp = Importer(m, db)
                 imp.ausloeser = "postfach"
