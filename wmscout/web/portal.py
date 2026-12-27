@@ -36,6 +36,7 @@ from jinja2 import Environment, FileSystemLoader
 from .. import datenrechte
 from .. import verkauf as vk
 from ..datenbank import Datenbank
+from ..firmeneinstellungen import Firmeneinstellungen
 from ..verkauf import Eingabefehler, VerkaufSpeicher
 from .api import MAX_FOTO, STATIC, _bild_bytes, Antwort
 from .sicherheit import SICHERHEITS_KOPF
@@ -159,6 +160,7 @@ class Bremse:
 class PortalKontext:
     def __init__(self, cfg: dict, db: Datenbank, basis: Path, foto_ordner: Path, schluessel: str, uhr=time.time):
         self.cfg, self.db, self.basis, self.p = cfg, db, basis, einstellungen(cfg)
+        self.firma = Firmeneinstellungen(cfg, db, basis)                       # Einstellungen aus der Team-App (P8b-05)
         self.foto_ordner = Path(foto_ordner)
         self.verkauf = VerkaufSpeicher(db, self.foto_ordner / "anfragen")      # wie die Team-App: im gesicherten Fotoordner
         self.signierer = Signierer(schluessel, uhr)
@@ -407,6 +409,8 @@ def bearbeite_portal(handler, k: PortalKontext, methode: str):
     a = PortalAnfrage(handler, k)
     try:
         a.pruefe_host()                       # vor allem anderen, auch vor dem Lesen des Inhalts
+        with k.sperre:
+            k.firma.uebernehmen()             # die Team-App ist ein eigener Prozess: Änderungen gelten hier ohne Neustart
         a.get() if methode == "GET" else a.post()
     except Antwort as e:
         a.json(e.status, {"fehler": e.fehler, **e.extra})

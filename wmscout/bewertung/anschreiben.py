@@ -1,16 +1,19 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from datetime import date
 from pathlib import Path
 
-from jinja2 import Environment, FileSystemLoader, StrictUndefined
+from jinja2 import Environment, FileSystemLoader, StrictUndefined, TemplateError, nodes
 
 from ..domaene import STATUS, UNBEKANNT, VORLAEUFIG, import_art
 from ..normalisierung.fahrzeug import ART_PLURAL, fahrzeug_bezeichnung
 from ..normalisierung.person import profilname
-from .rechner import SCHWERER_MANGEL
+from .rechner import SCHWERER_MANGEL, Rechner
+
+log = logging.getLogger("scout")
 
 AMPEL_RANG = {"gruen": 0, "gelb": 1, "rot": 2, "grau": 3}
 ART_EINZAHL = {"Sonstige": "Wohnmobil"}
@@ -287,29 +290,124 @@ def nachfass_kontext(a: dict, b, cfg: dict) -> dict:
     return k
 
 
+# ---------- eigene Texte der Firma (P8b-05, ADR-077)
+MAX_VORLAGE = 6_000
+# Felder für eigene Texte: alles aus kontext()/nachfass_kontext() außer max_ek – der höchste Einkaufspreis geht den Verkäufer nichts an
+FELDER_BRIEF = frozenset((
+    "anrede", "name", "titel", "fahrzeug", "zum_fahrzeug", "ihr_fahrzeug", "marke", "modell", "art", "art_plural", "ez_jahr", "alter", "alters_stufe",
+    "km", "km_text", "preis", "vb", "ort_kurz", "mit_angebot", "erstangebot", "ampel", "preisbasis", "pruefpunkte", "unterlagen", "ausstattung",
+    "gepflegt", "firma", "ansprechpartner", "telefon", "firmen_ort"))
+FELDER_NACHFASS = FELDER_BRIEF | {"kontaktiert_datum", "preis_gesenkt", "preis_vorher", "angebot", "fall", "nachfass_nr"}
+# Erlaubt sind nur Felder, Bedingungen und die Filter euro/tsd. Keine Schleifen, Aufrufe, Attribute, Rechnungen: Den Text schreibt ein Kunde,
+# ausgeführt wird er auf dem gemeinsamen Server.
+_KNOTEN = (nodes.Template, nodes.Output, nodes.TemplateData, nodes.Name, nodes.Const, nodes.If, nodes.CondExpr, nodes.Compare, nodes.Operand,
+           nodes.And, nodes.Or, nodes.Not, nodes.Filter)
+
+
+def _umgebung(loader=None) -> Environment:
+    env = Environment(loader=loader, undefined=StrictUndefined, trim_blocks=True, lstrip_blocks=True, keep_trailing_newline=False)
+    env.filters["euro"] = euro
+    env.filters["tsd"] = tsd
+    return env
+
+
+def eigene_vorlage(text: str, nachfass: bool = False):
+    """Text einer Firma als Vorlage; ``ValueError`` mit verständlicher Meldung bei unbekannten Feldern oder nicht erlaubten Bausteinen."""
+    if len(text) > MAX_VORLAGE:
+        raise ValueError(f"Höchstens {MAX_VORLAGE:,} Zeichen".replace(",", "."))
+    env, felder = _umgebung(), FELDER_NACHFASS if nachfass else FELDER_BRIEF
+    try:
+        baum = env.parse(text)
+        offen = [(baum, 0)]
+        while offen:
+            k, tiefe = offen.pop()
+            if type(k) not in _KNOTEN or tiefe > 40:
+                raise ValueError(f"Zeile {k.lineno}: Erlaubt sind nur Felder wie {{{{ fahrzeug }}}} und Bedingungen mit if")
+            if isinstance(k, nodes.Name) and k.name not in felder:
+                raise ValueError(f"Zeile {k.lineno}: Das Feld „{k.name[:40]}“ gibt es nicht")
+            if isinstance(k, nodes.Filter) and (k.name not in ("euro", "tsd") or k.args or k.kwargs or k.dyn_args or k.dyn_kwargs):
+                raise ValueError(f"Zeile {k.lineno}: Nach dem Strich sind nur euro und tsd erlaubt")
+            offen += [(kind, tiefe + 1) for kind in k.iter_child_nodes()]
+        return env.from_string(text)
+    except TemplateError as e:
+        zeile = getattr(e, "lineno", None)
+        raise ValueError((f"Zeile {zeile}: " if zeile else "") + "Klammern oder Bedingung unvollständig – {{ Feld }}, {% if … %} … {% endif %}") from e
+    except (RecursionError, SyntaxError, MemoryError, OverflowError) as e:
+        raise ValueError("Der Text ist zu verschachtelt") from e
+
+
+def _beispiele(cfg: dict, nachfass: bool) -> list[dict]:
+    """Erfundene Fahrzeuge für Prüfung und Vorschau; das erste zeigt die Vorschau."""
+    from ..normalisierung.fahrzeug import ergaenze_fahrzeug
+    a = ergaenze_fahrzeug({"id": "beispiel", "preis": 42900, "ez_jahr": date.today().year - 9, "km": 85000, "titel": "Knaus Sky TI 650 MEG",
+                           "beschreibung": "Markise, Solaranlage, Scheckheft gepflegt", "suche": "Teilintegrierter", "ort": "70173 Stuttgart", "vb": True})
+    voll = kontext(a, Rechner(cfg).bewerte(a, []), cfg)
+    voll.update(mit_angebot=True, erstangebot=voll["erstangebot"] or 35000)
+    karg = {**kontext({**a, "ez_jahr": None, "km": None, "marke": None, "modell": None, "titel": None, "fahrzeug": None, "vb": False, "ort": None},
+                      None, cfg)}
+    basis = [{**voll, "ampel": "gruen"}, {**voll, "ampel": "gelb", "vb": False}, {**voll, "ampel": "rot"}, karg]
+    if not nachfass:
+        return basis
+    mehr = {"kontaktiert_datum": "14.10.", "preis_vorher": 44900, "nachfass_nr": 1}
+    return [{**k, **mehr, "preis_gesenkt": fall == "zusage", "fall": fall, "angebot": None if fall == "ohne" else k["erstangebot"]}
+            for fall in ("steht", "zusage", "erhoeht", "ohne") for k in (basis if fall == "ohne" else basis[:3])]
+
+
+def pruefe_vorlage(cfg: dict, basis: Path, text: str, nachfass: bool = False) -> str:
+    """Text gegen mehrere Beispielfahrzeuge ausführen; Rückgabe: Vorschau. ``ValueError`` bei Fehlern."""
+    vorlage = eigene_vorlage(text, nachfass)
+    try:
+        texte = [Anschreiber._aufraeumen(vorlage.render(**k)) for k in _beispiele(cfg, nachfass)]
+    except Exception as e:  # noqa: BLE001 – z. B. ein Zahlenvergleich mit einem Feld, das leer sein kann
+        raise ValueError("Der Text passt nicht zu jedem Fahrzeug: Felder wie ez_jahr oder erstangebot können leer sein – vorher mit "
+                         "{% if ez_jahr %} prüfen") from e
+    if not all(texte):
+        raise ValueError("Der Text wäre bei manchen Fahrzeugen leer")
+    return texte[0]
+
+
+def _pfade(cfg: dict, basis: Path) -> tuple[Path, Path]:
+    return basis / cfg["anschreiben"]["vorlage"], basis / ((cfg.get("nachfassen") or {}).get("vorlage") or "vorlagen/nachfassen.txt")
+
+
+def grundtext(cfg: dict, basis: Path, nachfass: bool = False) -> str:
+    """Mitgelieferter Text (Datei) ohne den Kommentarblock am Anfang."""
+    text = _pfade(cfg, basis)[nachfass].read_text(encoding="utf-8")
+    return re.sub(r"\A\s*\{#.*?#\}", "", text, flags=re.S).strip()
+
+
 class Anschreiber:
     def __init__(self, cfg: dict, basis: Path):
         self.gesamt_cfg = cfg
         self.cfg = cfg["anschreiben"]
-        pfad = basis / self.cfg["vorlage"]
-        nachfass_pfad = basis / (cfg.get("nachfassen") or {}).get("vorlage", "vorlagen/nachfassen.txt")
-        env = Environment(loader=FileSystemLoader([str(pfad.parent), str(nachfass_pfad.parent)]),
-                          undefined=StrictUndefined, trim_blocks=True, lstrip_blocks=True, keep_trailing_newline=False)
-        env.filters["euro"] = euro
-        env.filters["tsd"] = tsd
+        pfad, nachfass_pfad = _pfade(cfg, basis)
+        env = _umgebung(FileSystemLoader([str(pfad.parent), str(nachfass_pfad.parent)]))
         self.vorlage = env.get_template(pfad.name)
         self.nachfass_vorlage = env.get_template(nachfass_pfad.name)
+        eigen, eigen_nachfass = self.cfg.get("vorlage_text"), (cfg.get("nachfassen") or {}).get("vorlage_text")      # aus der Oberfläche (P8b-05)
+        self.eigen = eigene_vorlage(eigen) if eigen else None
+        self.eigen_nachfass = eigene_vorlage(eigen_nachfass, True) if eigen_nachfass else None
 
     def soll_schreiben(self, ampel: str) -> bool:
         return AMPEL_RANG.get(ampel, 3) <= AMPEL_RANG[self.cfg["ab_ampel"]]
 
     def text(self, a: dict, b) -> str:
-        return self._aufraeumen(self.vorlage.render(**kontext(a, b, self.gesamt_cfg)))
+        return self._erstelle(self.eigen, self.vorlage, kontext(a, b, self.gesamt_cfg))
 
     def nachfass(self, a: dict, b) -> tuple[str, int | None]:
         """(Nachfass-Text, darin genannter Betrag)"""
         k = nachfass_kontext(a, b, self.gesamt_cfg)
-        return self._aufraeumen(self.nachfass_vorlage.render(**k)), k["angebot"]
+        return self._erstelle(self.eigen_nachfass, self.nachfass_vorlage, k), k["angebot"]
+
+    def _erstelle(self, eigen, mitgeliefert, k: dict) -> str:
+        """Eigener Text; passt er zu diesem Fahrzeug nicht, der mitgelieferte – ein einzelnes Inserat darf die Liste nicht verhindern."""
+        if eigen:
+            try:
+                if text := self._aufraeumen(eigen.render(**k)):
+                    return text
+            except Exception as e:  # noqa: BLE001
+                log.warning("Eigener Text für ein Fahrzeug nicht verwendbar (%s) – mitgelieferter Text", type(e).__name__)
+        return self._aufraeumen(mitgeliefert.render(**k))
 
     @staticmethod
     def _aufraeumen(t: str) -> str:

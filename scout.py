@@ -73,6 +73,7 @@ from wmscout.importer import Importer
 from wmscout.quellen import QUELLEN
 from wmscout.schalter import (EingangDeaktiviert, QuelleNichtSchaltbar, bewerte_quelle, eingaenge, eingang_pruefen, pruefe_eingaenge,
                               quelle_zeile, setze_quelle)
+from wmscout.firmeneinstellungen import Firmeneinstellungen
 from wmscout.migrationen import MigrationsFehler
 from wmscout.normalisierung.fahrzeug import ergaenze_fahrzeug
 from wmscout.normalisierung.qualitaet import je_quelle
@@ -1127,6 +1128,8 @@ def main():
         kontomail.einstellungen(cfg)        # und „konto_mails“ (P8b-01)
         deal_einstellungen(cfg)             # und „deal_score“ (P5-07)
         db = Datenbank(str(BASIS / cfg["ausgabe"]["datenbank"]), str(sicherung_ordner(cfg, BASIS)), wal=wal_aktiv(cfg))
+        if args.cmd not in ("app", "portal"):          # beide übernehmen sie selbst und im laufenden Betrieb erneut
+            Firmeneinstellungen(cfg, db, BASIS)          # Einstellungen aus der Oberfläche überlagern config.yaml (P8b-05)
     except (MigrationsFehler, ValueError, sqlite3.Error) as e:
         sys.exit(f"Datenbank-Start abgebrochen: {e}")
     {"app": cmd_app, "lauf": cmd_lauf, "report": cmd_report, "import": cmd_import, "quellen": cmd_quellen, "rechne": cmd_rechne,
