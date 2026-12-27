@@ -1714,3 +1714,28 @@ Format: Kontext · Entscheidung · Alternativen · Folgen. Status: **gilt**, **v
 * **Alternativen:** Ordner bei jeder unbekannten Anfrage lesen (jeder Scanner löste das Lesen aller YAML-Dateien aus).
 * **Folgen / offen:** Eine neue Adresse eines geöffneten Mandanten gilt erst nach einem Neustart. Caddy On-Demand-TLS mit Prüfung gegen
   das Verzeichnis folgt mit der Domain (F16).
+
+## ADR-075 – Registrierung als eigener Prozess, Bestätigung mit Passwort, Kennung aus dem Firmennamen · angenommen (27.12.2026)
+
+* **Kontext:** P8b-03 (ADR-070). Neue Kunden sollen sich selbst registrieren; der Betreiber schaltet sie am Anfang frei (F20). Domain (F16),
+  Mailanbieter (F17) und geprüfte Rechtstexte (F21) fehlen noch.
+* **Entscheidung:**
+  1. **Eigener Prozess** `scout.py plattform` nach dem Muster des Ankaufsportals (ADR-068), ausgeliefert ausgeschaltet. Er startet nicht, solange
+     Adressen, Impressum, Mailversand oder geprüfte Texte fehlen oder ein Text noch Platzhalter enthält (Regel 13).
+  2. **Bestätigung mit Link und Passwort:** Sonst könnte jemand ein Konto auf eine fremde Adresse beantragen, und deren Inhaber aktivierte mit
+     einem Klick ein Konto mit fremdem Passwort. Mehrere offene Anträge derselben Adresse sind möglich; der bestätigte gewinnt.
+  3. **Keine Frage nach der Kennung im Formular:** „schon vergeben“ verriete, wer Kunde ist. Sie wird abgeleitet, der Betreiber kann sie bei der
+     Freischaltung ändern. Bekannte E-Mail-Adressen erhalten dieselbe Antwort im Browser und einen Hinweis per Mail.
+  4. **Mandant erst bei der Freischaltung.** Reihenfolge: Kennung merken, Mandant als „wartet“, Inhaber, dann in einer Transaktion
+     Zustimmungen, Status und Löschen des Passwort-Hashes. Jeder Schritt ist wiederholbar, bedient wird erst nach dem letzten.
+  5. **Zustimmung mit Prüfwert:** Gespeichert werden Version und SHA-256-Anfang des angezeigten Texts, dazu die Erklärung als Unternehmer.
+  6. **Mengengrenzen** zusätzlich zum Portal: zwei Anträge je Absender und Zieladresse am Tag; IPv6 zählt je /64 (auch im Portal); eigene
+     Zähler für Freischaltung und Betreiberhinweis, damit viele Anträge sie nicht verdrängen.
+* **Folgen / offen:**
+  * Wer viele Anschlüsse nutzt, kann das Mailkontingent einer Adresse (5 je Tag) oder das der Registrierung weiterhin erschöpfen;
+    Betroffene wenden sich dann an den Betreiber.
+  * Zertifikate je Kunde stehen in öffentlichen Zertifikatslisten und machen Kennungen sichtbar. Wer das vermeiden will, nimmt ein
+    Wildcard-Zertifikat (F16).
+  * Bestätigte Anträge bleiben bis zur Entscheidung des Betreibers liegen; Frist oder Erinnerung mit P8b-07.
+  * Zwischen neuer und bekannter Adresse bleibt ein Zeitunterschied von rund 2 ms (Median, QA-Messung).
+  * `ablehnen` während einer gleichzeitig laufenden Freischaltung kann einen nie bedienten Mandanten „wartet“ hinterlassen.

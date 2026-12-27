@@ -168,7 +168,7 @@ class Warteschlange:
             con.close()
 
     def einreihen(self, art: str, an: str, werte: dict, mandant: str = "", max_je_tag: int = 50, bezug: str = "",
-                  jetzt: float | None = None) -> int:
+                  jetzt: float | None = None, max_je_adresse: int = MAX_JE_ADRESSE) -> int:
         """Mail prüfen, aus der Vorlage erstellen und einreihen. ``KontoMailFehler`` bei falscher Adresse oder erreichter Mengengrenze.
         ``bezug`` (z. B. Nutzer-ID): eine noch nicht gesendete Mail derselben Art dazu wird ersetzt – ihr Link gilt nicht mehr."""
         jetzt = time.time() if jetzt is None else jetzt
@@ -179,8 +179,8 @@ class Warteschlange:
             seit = jetzt - 86400
             if con.execute("SELECT COUNT(*) FROM konto_mails WHERE mandant=? AND erstellt>?", (mandant, seit)).fetchone()[0] >= max_je_tag:
                 raise Mengengrenze(f"Mehr als {max_je_tag} Mails in 24 Stunden sind nicht möglich")
-            if con.execute("SELECT COUNT(*) FROM konto_mails WHERE an_hash=? AND art=? AND erstellt>?", (h, art, seit)).fetchone()[0] >= MAX_JE_ADRESSE:
-                raise KontoMailFehler(f"An diese Adresse gingen in 24 Stunden schon {MAX_JE_ADRESSE} Mails")
+            if con.execute("SELECT COUNT(*) FROM konto_mails WHERE an_hash=? AND art=? AND erstellt>?", (h, art, seit)).fetchone()[0] >= max_je_adresse:
+                raise KontoMailFehler(f"An diese Adresse gingen in 24 Stunden schon {max_je_adresse} Mails")
             if bezug:
                 con.execute("UPDATE konto_mails SET status=?, erledigt=?, an=NULL, betreff=NULL, text=NULL WHERE status=? AND art=? AND mandant=? "
                             "AND bezug=?", (VERFALLEN, jetzt, OFFEN, art, mandant, bezug))

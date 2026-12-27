@@ -157,17 +157,12 @@ def test_vom_antrag_bis_zur_anmeldung(srv, pcfg, tmp_path, uhr):
         z = srv.kontext.registrierungen.plattform.zustimmungen(e["kennung"])
         assert [x["dokument"] for x in z] == ["agb", "av", "unternehmer"] and re.fullmatch(r"1\.0 \(sha256 [0-9a-f]{16}\)", z[0]["version"])
         assert z[0]["zeit"] == antraege(srv)[0]["erstellt"] and z[0]["nutzer"] == "Anna Müller"
-        assert b"scrypt$" not in srv.kontext.registrierungen.plattform.pfad.read_bytes() or _hash(srv) is None
+        assert b"scrypt$" not in srv.kontext.registrierungen.plattform.pfad.read_bytes()                 # auch nicht in freien Seiten
         with pytest.raises(reg.RegistrierungsFehler, match="schon freigeschaltet"):
             srv.kontext.registrierungen.freigeben(1)
     finally:
         app.shutdown()
         app.server_close()
-
-
-def _hash(srv):
-    with srv.kontext.registrierungen.plattform.db() as con:
-        return con.execute("SELECT passwort_hash FROM registrierungen WHERE id=1").fetchone()[0]
 
 
 def test_ohne_freigabe_modus_sofort_freigeschaltet(pcfg, tmp_path, uhr):
@@ -338,13 +333,55 @@ def test_gleichzeitig_freigeben_genau_ein_mandant(srv, pcfg, tmp_path, uhr):
 
 def test_ablehnen_loescht_und_gibt_adresse_frei(srv, tmp_path, uhr):
     nr, r = _bestaetigt(srv, tmp_path, uhr), srv.kontext.registrierungen
+    assert b"anna@example.de" in r.plattform.pfad.read_bytes()
     r.ablehnen(nr)
-    assert antraege(srv) == []
+    roh = r.plattform.pfad.read_bytes()
+    assert antraege(srv) == [] and not any(x in roh for x in (b"anna@example.de", b"scrypt$", "Müller".encode()))
     neu = _bestaetigt(srv, tmp_path, uhr)
     assert neu > nr                                                                                      # Nummern werden nicht wiederverwendet
     r.freigeben(neu)
     with pytest.raises(reg.RegistrierungsFehler, match="schon freigeschaltet"):
         r.ablehnen(neu)
+
+
+def test_betreiber_erfaehrt_von_jedem_antrag_und_kunde_von_der_freischaltung(srv, tmp_path, uhr):
+    r = srv.kontext.registrierungen
+    r.p.update(betreiber_email="chef@example.de", mails_je_tag=7)
+    nrn = [_bestaetigt(srv, tmp_path, uhr, email=f"n{i}@example.de") for i in range(7)]
+    assert len(mails(tmp_path, "registrierung_neu")) == 7
+    assert antrag(srv, uhr, email="n8@example.de")[0] == 503                                             # Kontingent der Anträge erschöpft …
+    assert r.freigeben(nrn[0])["mail"] is True                                                           # … die Freischaltung kommt trotzdem an
+
+
+def test_ein_absender_sperrt_keine_fremde_adresse(srv, tmp_path, uhr):
+    boese = {"X-Forwarded-For": "2001:db8:1:2::1"}
+    assert [antrag(srv, uhr, passwort="angreifer99", kopf=boese)[0] for _ in range(3)] == [200, 200, 429]
+    assert antrag(srv, uhr, kopf={"X-Forwarded-For": "10.0.0.7"})[0] == 200 and bestaetige(srv, tmp_path)[0] == 200
+    assert "2001" not in repr(srv.kontext.ip_und_adresse._d) and "anna" not in repr(srv.kontext.ip_und_adresse._d)
+
+
+def test_ipv6_zaehlt_je_anschluss(srv, uhr):
+    s = [antrag(srv, uhr, email=f"n{i}@example.de", kopf={"X-Forwarded-For": f"2001:db8:1:2::{i}"})[0] for i in range(6)]
+    assert s == [200] * 5 + [429]
+    assert antrag(srv, uhr, email="x@example.de", kopf={"X-Forwarded-For": "2001:db8:1:3::1"})[0] == 200
+
+
+def test_surrogate_ergeben_400(srv, uhr):
+    f = formular(srv, uhr)
+    for pfad, d in (("/api/registrierung", {**GUT, "formular": f, "passwort": "\ud800abcdefgh"}),
+                    ("/api/registrierung", {**GUT, "formular": f, "firma": "ab\ud800"}),
+                    ("/api/registrierung/bestaetigen", {"token": "\ud800", "passwort": "x"})):
+        assert rufe(srv, "POST", pfad, d)[0] == 400
+
+
+def test_vergebener_hostname_wird_uebersprungen(srv, tmp_path, uhr):
+    r = srv.kontext.registrierungen
+    r.plattform.anlegen("alt", "Alt", "https://neu-gmbh.scout.example.de")
+    nr = _bestaetigt(srv, tmp_path, uhr, firma="Neu GmbH")
+    with pytest.raises(mandanten.MandantenFehler):
+        r.freigeben(nr, "xn--bse")
+    assert antraege(srv)[0]["kennung"] is None                                                           # abgelehnter Wunsch bleibt nicht stehen
+    assert r.freigeben(nr)["kennung"] == "neu-gmbh-2"
 
 
 def test_hinweis_an_den_betreiber(srv, tmp_path, uhr):
@@ -375,10 +412,19 @@ def test_migration_eines_bestehenden_verzeichnisses(pcfg, tmp_path, monkeypatch)
         p = Plattform(pcfg, tmp_path)
         p.anlegen("firma-a", "A", "https://a.test")
         p.zustimmung_merken("firma-a", "agb", "0.9", "Anna")
-    p = Plattform(pcfg, tmp_path)
-    assert reg.Registrierungen(pcfg, tmp_path).liste() == []
+    p, fehler = Plattform(pcfg, tmp_path), []
+
+    def oeffne():                                                                                        # App und Registrierung starten gleichzeitig
+        try:
+            Plattform(pcfg, tmp_path).kunden()
+        except Exception as e:  # noqa: BLE001
+            fehler.append(e)
+    t = [threading.Thread(target=oeffne) for _ in range(4)]
+    [x.start() for x in t]
+    [x.join(30) for x in t]
+    assert fehler == [] and reg.Registrierungen(pcfg, tmp_path).liste() == []
     assert p.kunden()["firma-a"]["status"] == AKTIV and p.zustimmungen("firma-a")[0]["version"] == "0.9"
-    assert len(list((p.wurzel / plattform.SICHERUNGEN).glob("*vor-v2*.sqlite"))) == 1
+    assert len(list((p.wurzel / plattform.SICHERUNGEN).glob("*vor-v2*.sqlite"))) >= 1
 
 
 def test_cli(pcfg, tmp_path):

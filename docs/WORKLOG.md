@@ -6,6 +6,25 @@ Wert „–“.
 
 ---
 
+## P8b-03 – Registrierung neuer Kunden (27.12.2026) · Status: REVIEW
+
+- **Auftrag:** Betreiber: „Ja starte mit dem nächsten Arbeitspaket“.
+- **Umsetzung:** `wmscout/registrierung.py` (Antrag, Bestätigung, Freischaltung), `wmscout/web/registrierung.py` (Prozess `scout.py plattform`),
+  Seiten `vorlagen/plattform_*.html`, drei neue Konto-Mails, Plattform-Datenbank Schema 2 (Tabelle `registrierungen`, Sicherung vorher),
+  reservierte Kennungen, CLI `registrierung liste|freigeben|ablehnen`, `config.yaml → plattform` (aus), systemd-Vorlage, Caddy-Blöcke,
+  Anleitung (`docs/SERVERBETRIEB.md` Abschnitt 14). ADR-075.
+- **Eigener Fund:** Ein Zeilenumbruch im Firmennamen hätte über den Kommentarkopf der `mandant.yaml` eigene Einstellungen erzeugt.
+- **QA (qa-security-reviewer):** Freigabe mit Auflagen, nichts Kritisches oder Hohes. Behoben: M1 gelöschte Angaben blieben in freien Seiten
+  der Datenbank; M2 höchstens fünf Betreiberhinweise am Tag; M3 IPv6 umging die Grenze je IP, viele Anträge verdrängten die Mail zur
+  Freischaltung; M4 ein Absender konnte eine fremde Adresse sperren; N1 Surrogate im Passwort ergaben 500; N2 vergebener Hostname
+  blockierte die Freischaltung; N3 abgelehnte Wunschkennung blieb stehen; N8b falscher Fotoordner; ein Test ohne Prüfwirkung. **Nicht geändert,**
+  in ADR-075 begründet: N4 Zeitunterschied, N5 Zertifikatslisten, N6 Frist für unentschiedene Anträge, N7 gleichzeitiges Ablehnen. N8a: Der
+  Anmeldename kann bei Punkten leicht abweichen („Dr.Müller“ → „Dr. Müller“), die Mail nennt ihn. Kein zweiter QA-Durchgang.
+- **Tests:** `tests/test_registrierung.py`, Klicktest im Browser – siehe TEST-REPORT.
+- **Nicht geprüft:** Mailanbieter, Domain, Caddy mit On-Demand-TLS, systemd auf einem Server, Windows (CI).
+
+---
+
 ## P8b-02 – Kundenverzeichnis und Mandanten zur Laufzeit (26.12.2026) · Status: REVIEW
 
 - **Auftrag:** Betreiber: „Ja, starte mit P8b-02“.

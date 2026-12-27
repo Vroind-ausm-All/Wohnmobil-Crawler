@@ -26,6 +26,7 @@ Vorlagen im Ordner `betrieb/`:
 | `systemd/wohnmobil-scout-portal.service` | Ankaufsportal als Dienst |
 | `systemd/wohnmobil-scout-sicherung.service` + `.timer` | tägliche Sicherung um 03:20 |
 | `systemd/wohnmobil-scout-datenschutz.service` + `.timer` | wöchentlich Aufbewahrungsfristen anwenden (vorbereitet, aus) |
+| `systemd/wohnmobil-scout-plattform.service` | öffentliche Registrierung neuer Kunden (nur SaaS, Abschnitt 14) |
 | `logrotate-caddy-portal` | Portal-Protokoll täglich rotieren, nach 14 Tagen löschen |
 | `Caddyfile` | HTTPS mit automatischen Zertifikaten, HSTS, Größengrenze, gekürzte IP-Adressen im Protokoll |
 | `umgebung.beispiel` | Namen der Geheimnisse (Werte nur auf dem Server, Rechte 600) |
@@ -248,9 +249,42 @@ Alle `scout.py mandant …`-Befehle als Dienstbenutzer ausführen (`sudo -u scou
 (vorher die alte Datei umbenennen), `scout.py mandant abgleich`, App starten. Name und Adressen kommen dabei aus den Ordnern; Status, Tarif
 und Zustimmungen nur aus der Sicherung.
 
+## 14. Registrierung neuer Kunden (P8b-03)
+
+Nur für den SaaS-Betrieb. Eigener Dienst (`scout.py plattform`, 127.0.0.1:8775), ausgeliefert **ausgeschaltet**. Er startet erst, wenn alles
+Folgende erledigt ist; fehlt etwas, nennt er es und beendet sich.
+
+1. **Domain (F16):** DNS-Einträge `scout.example.de` und `*.scout.example.de` auf den Server.
+2. **Konto-Mails** eingerichtet und getestet (Abschnitt 12).
+3. **Rechtstexte:** Entwürfe aus `docs/recht/` anwaltlich prüfen lassen, Platzhalter ersetzen und als eigene Dateien ablegen, z. B. in
+   `/opt/wohnmobil-scout/recht/`. Je Text `datei` und `version` eintragen, dann `texte_geprueft: true`. Solange ein Text noch einen
+   Platzhalter wie `[ANBIETER]` oder das Wort „ENTWURF“ enthält, startet der Dienst nicht. Dargestellt werden Überschriften (`#`) und
+   Absätze; Tabellen erscheinen als Text.
+4. **`config.local.yaml` → `plattform`:** `oeffentliche_url`, `kunden_domain`, `vertrauter_proxy: true`, `impressum`, optional
+   `betreiber_email` (Hinweis bei jeder Registrierung), zuletzt `aktiv: true`.
+5. **Dienst:** `wohnmobil-scout-plattform.service` kopieren und einschalten. Die App läuft daneben im Mandantenbetrieb (Abschnitt 13).
+6. **Caddy:** auskommentierte Blöcke am Ende von `betrieb/Caddyfile`. Bevor Caddy ein Zertifikat holt, fragt es `/tls-pruefung`, ob es den
+   Kunden gibt; dieser Weg antwortet nur auf dem Server selbst.
+
+**Neue Kunden freischalten** (als Dienstbenutzer):
+
+```bash
+sudo -u scout .venv/bin/python scout.py registrierung liste
+sudo -u scout .venv/bin/python scout.py registrierung freigeben 7                     # Kennung aus dem Firmennamen
+sudo -u scout .venv/bin/python scout.py registrierung freigeben 7 --kennung mueller   # oder selbst gewählt, später nicht änderbar
+sudo -u scout .venv/bin/python scout.py registrierung ablehnen 7 --bestaetigt         # löscht den Antrag, ohne Mail
+```
+
+Der Kunde bekommt die Adresse per Mail und meldet sich mit seinem Namen und dem gewählten Passwort an. Bricht die Freischaltung ab, denselben
+Befehl wiederholen; bis sie vollständig ist, wird der Mandant nicht bedient. Bei `freigabe_noetig: false` entfällt der Schritt.
+
+**Texte ändern:** neue Datei, `version` erhöhen, Dienst neu starten. Gespeichert wird je Kunde die Version mit einem Prüfwert des Inhalts –
+**jede verwendete Fassung aufbewahren**, sonst lässt sich nicht belegen, wozu zugestimmt wurde. Eine erneute Zustimmung bestehender Kunden gibt
+es noch nicht (P8c-05).
+
 ## Nicht geprüft
 
 Die Vorlagen sind nicht auf einem echten Server getestet. Geprüft ist nur die Syntax der systemd-Dateien (`systemd-analyze verify`,
 ohne installiertes Programm) und was `tests/test_serverbetrieb.py` beschreibt (Inhalt der Vorlagen, Health-Check). **Nicht geprüft:**
 `caddy validate` (insbesondere die `ip_mask`-Syntax der Debian-Version), Zertifikatsbezug, `logrotate`, Tailscale (Kopfzeilen, Zusammenspiel
-mit Caddy auf Port 443) und die Härtungsoptionen (`ProtectSystem=strict` u. a.) im laufenden Betrieb.
+mit Caddy auf Port 443), die Blöcke zur Registrierung samt On-Demand-TLS (Abschnitt 14) und die Härtungsoptionen (`ProtectSystem=strict` u. a.) im laufenden Betrieb.

@@ -6,6 +6,8 @@ Host- und Herkunftsprüfung, nur JSON. Der Einmal-Code steht im #-Teil des Links
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import re
 import secrets
@@ -27,7 +29,8 @@ log = logging.getLogger("scout.registrierung")
 
 MAX_JSON = 5_000
 TEXTWEGE = {"/agb": "agb", "/av-vertrag": "av", "/datenschutz": "datenschutz"}
-NEUTRAL = "Bitte prüfen Sie Ihr Postfach: Wir haben Ihnen eine E-Mail mit dem nächsten Schritt geschickt. Sie kann ein paar Minuten brauchen."
+NEUTRAL = ("Bitte prüfen Sie Ihr Postfach: Wir haben Ihnen eine E-Mail mit dem nächsten Schritt geschickt. Sie kann ein paar Minuten brauchen. "
+           "Keine E-Mail bekommen? Unsere Kontaktdaten stehen im Impressum.")
 
 
 def absaetze(text: str) -> list[tuple[str, str]]:
@@ -48,10 +51,17 @@ class PlattformKontext:
         self.formular = Signierer(secrets.token_urlsafe(32), uhr)
         self.ip_antraege = Bremse(self.p["registrierungen_je_ip_stunde"], 3600)
         self.alle_antraege = Bremse(self.p["registrierungen_je_stunde"], 3600)
+        # Zwei Anträge je Absender und Zieladresse am Tag: Sonst leert einer allein das Mailkontingent einer fremden Adresse (QA M4)
+        self.ip_und_adresse = Bremse(2, 86400)
+        self._salz = secrets.token_bytes(16)
         self.ip_abrufe = Bremse(self.p["abrufe_je_ip_minute"], 60)
         self.ip_sendungen = Bremse(self.p["sendungen_je_ip_minute"], 60)
         self.stuendlich = Bremse(1, 3600, uhr)
         self.env = Environment(loader=FileSystemLoader(str(basis / "vorlagen")), autoescape=True)
+
+    def paar(self, ip: str, email: str) -> str:
+        """Schlüssel für ``ip_und_adresse`` – nur als Hash im Speicher, weil er einen Tag lang gilt."""
+        return hashlib.sha256(self._salz + f"{ip}|{email.lower()}".encode()).hexdigest()
 
     def lokale_hosts(self, port: int) -> set[str]:
         return {f"127.0.0.1:{port}", f"localhost:{port}"}
@@ -128,7 +138,12 @@ class PlattformAnfrage(PortalAnfrage):
             raise Antwort(404, "nicht gefunden")
         if not self.k.ip_sendungen.erlaubt(self.client_ip()):
             raise Antwort(429, "Zu viele Anfragen – bitte kurz warten")
-        return self.json(200, wege[self.pfad](self.lies(MAX_JSON)))
+        daten = self.lies(MAX_JSON)
+        try:
+            json.dumps(daten, ensure_ascii=False).encode()       # einzelne Surrogate lassen sich weder hashen noch speichern
+        except UnicodeEncodeError:
+            raise Antwort(400, "ungültige Anfrage") from None
+        return self.json(200, wege[self.pfad](daten))
 
     def registrieren(self, daten: dict) -> dict:
         k = self.k
@@ -146,6 +161,9 @@ class PlattformAnfrage(PortalAnfrage):
             raise Antwort(400, "Bitte prüfen: " + "; ".join(e.fehler), {"felder": e.fehler}) from e
         if not k.ip_antraege.erlaubt(self.client_ip()) or not k.alle_antraege.erlaubt("alle"):
             raise Antwort(429, "Zu viele Registrierungen in kurzer Zeit – bitte später erneut versuchen")
+        if not k.ip_und_adresse.erlaubt(k.paar(self.client_ip(), a["email"])):       # zählt immer, verrät also kein Konto
+            raise Antwort(429, "Mit dieser E-Mail-Adresse wurde heute schon mehrfach eine Registrierung versucht – bitte prüfen Sie Ihr Postfach "
+                               "oder melden Sie sich bei uns (Kontakt im Impressum)")
         k.registrierungen.beantragen(a, {art: k.texte[art]["fassung"] for art in ("agb", "av")})
         return {"meldung": NEUTRAL}
 

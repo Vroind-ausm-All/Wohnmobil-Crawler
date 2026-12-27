@@ -68,6 +68,7 @@ class Plattform:
             con = sqlite3.connect(self.pfad, timeout=wartezeit, isolation_level=None)
             con.row_factory = sqlite3.Row
             con.execute("PRAGMA foreign_keys=ON")
+            con.execute("PRAGMA secure_delete=ON")               # gelöschte Anträge und Passwort-Hashes nicht in freien Seiten lassen
             self._migriere(con)
             if schreiben:
                 con.execute("BEGIN IMMEDIATE")
@@ -205,8 +206,7 @@ class Plattform:
         host, z = teile.netloc.lower(), _jetzt()
         if teile.scheme != "https" or not host:
             raise mandanten.MandantenFehler("Adresse als https://… angeben (ein eigener Hostname je Mandant)")
-        if kennung in RESERVIERT or kennung.startswith("xn--") or kennung.endswith("-"):
-            raise mandanten.MandantenFehler(f"Kennung „{kennung}“ ist reserviert oder als Adresse nicht möglich")
+        self.pruefe_kennung(kennung)
         self.abgleich(streng=False)
         with self.db(schreiben=True) as con:
             da = con.execute("SELECT status FROM kunden WHERE kennung=?", (kennung,)).fetchone()
@@ -235,6 +235,11 @@ class Plattform:
                     con.execute("DELETE FROM kunden WHERE kennung=? AND status=?", (kennung, ANLAGE))
             raise
         return ziel
+
+    @staticmethod
+    def pruefe_kennung(kennung: str) -> None:
+        if kennung in RESERVIERT or kennung.startswith("xn--") or kennung.endswith("-"):
+            raise mandanten.MandantenFehler(f"Kennung „{kennung}“ ist reserviert oder als Adresse nicht möglich")
 
     @staticmethod
     def _pruefe_status(status: str) -> None:

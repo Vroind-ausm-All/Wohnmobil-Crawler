@@ -33,7 +33,9 @@ log = logging.getLogger("scout.registrierung")
 UNBESTAETIGT, BESTAETIGT, FREIGEGEBEN = "unbestaetigt", "bestaetigt", "freigegeben"
 LINK_STUNDEN = 24
 MIN_PASSWORT, MAX_PASSWORT = 8, 200
-MAIL_ABSENDER = "_plattform"            # eigener Zähler der Mengengrenze, keine gültige Mandanten-Kennung
+# Zähler der Mengengrenze (keine gültigen Mandanten-Kennungen). Getrennt, damit viele Anträge weder die Mail zur Freischaltung noch den
+# Hinweis an den Betreiber verdrängen
+MAIL_ZAEHLER = {"freigeschaltet": "_freischaltung", "registrierung_neu": "_betreiber"}
 TEXTE = {"agb": "Allgemeine Geschäftsbedingungen", "av": "Vertrag über die Auftragsverarbeitung", "datenschutz": "Datenschutzerklärung"}
 STANDARD = {"aktiv": False, "port": 8775, "oeffentliche_url": "", "kunden_domain": "", "vertrauter_proxy": False, "texte_geprueft": False,
             "freigabe_noetig": True, "betreiber_email": "", "min_sekunden": 3, "registrierungen_je_ip_stunde": 5, "registrierungen_je_stunde": 30,
@@ -196,7 +198,9 @@ class Registrierungen:
         self.p, self.plattform, self.mails = einstellungen(cfg), Plattform(cfg, basis), kontomail.Warteschlange(basis)
 
     def _mail(self, art: str, an: str, **werte) -> int:
-        return self.mails.einreihen(art, an, werte, mandant=MAIL_ABSENDER, max_je_tag=max(1, self.p["mails_je_tag"]))
+        grenze = max(1, self.p["mails_je_tag"])
+        je_adresse = grenze if art == "registrierung_neu" else kontomail.MAX_JE_ADRESSE          # der Betreiber erfährt von jedem Antrag
+        return self.mails.einreihen(art, an, werte, mandant=MAIL_ZAEHLER.get(art, "_plattform"), max_je_tag=grenze, max_je_adresse=je_adresse)
 
     def aufraeumen(self) -> int:
         """Nicht bestätigte Anträge nach Ablauf des Links löschen."""
@@ -289,13 +293,18 @@ class Registrierungen:
             return r["kennung"]
         belegt = {*kunden, *RESERVIERT, *mandanten.kennungen(self.cfg, self.basis),
                   *(x[0] for x in con.execute("SELECT kennung FROM registrierungen WHERE kennung IS NOT NULL AND id<>?", (r["id"],)))}
+        hosts = {x[0] for x in con.execute("SELECT host FROM hostnamen")} | {urlparse(self.p["oeffentliche_url"]).netloc}
+
+        def frei(k: str) -> bool:
+            return k not in belegt and f"{k}.{self.p['kunden_domain']}" not in hosts
         if wunsch:
             mandanten.ordner(self.cfg, self.basis, wunsch)                                           # prüft die Schreibweise
-            if wunsch in belegt:
+            self.plattform.pruefe_kennung(wunsch)
+            if not frei(wunsch):
                 raise RegistrierungsFehler(f"Kennung „{wunsch}“ ist vergeben oder reserviert")
             return wunsch
         grund = kennung_aus(r["firma"])
-        return next(k for k in (grund, *(f"{grund}-{n}" for n in range(2, 10_000))) if k not in belegt)
+        return next(k for k in (grund, *(f"{grund}-{n}" for n in range(2, 10_000))) if frei(k))
 
     def freigeben(self, nr: int, kennung: str | None = None) -> dict:
         """Mandant anlegen, Inhaber mit dem gewählten Passwort eintragen, Zustimmungen übernehmen, freischalten. Jeder Schritt lässt sich nach
@@ -318,7 +327,7 @@ class Registrierungen:
         m = mandanten.mandant_cfg(self.cfg, self.basis, kennung)
         db = Datenbank(str(self.basis / m["ausgabe"]["datenbank"]), str(sicherung_ordner(m, self.basis)), wal=wal_aktiv(m))
         try:
-            team = TeamSpeicher(db, self.basis / m["ausgabe"]["datenbank"])
+            team = TeamSpeicher(db, (self.basis / m["ausgabe"]["datenbank"]).parent / "fotos")
             if not team.nutzer_liste(nur_aktive=False):
                 team.inhaber_mit_hash(r["name"], r["passwort_hash"])
         finally:
