@@ -1,0 +1,30 @@
+{% extends "plattform_basis.html" %}
+{% block robots %}noindex, nofollow{% endblock %}
+{% block inhalt %}
+<h1>E-Mail-Adresse bestätigen</h1>
+<form id="f" hidden>
+  <p class="leise">Bitte geben Sie das Passwort ein, das Sie bei der Registrierung gewählt haben. Haben Sie sich nicht registriert, schließen Sie diese Seite einfach.</p>
+  <label>Passwort<input name="passwort" type="password" autocomplete="current-password" maxlength="200" required></label>
+  <button class="knopf primaer" type="submit">Bestätigen</button>
+</form>
+<p id="fehler" class="hinweis warn" role="alert" hidden></p>
+<p id="fertig" class="hinweis" role="status" hidden></p>
+{% endblock %}
+{% block skript %}<script>
+(function(){
+  // Der Einmal-Code steht nach dem „#“ im Link: Er wird nie als Adresse an den Server geschickt
+  var code = '', f = document.getElementById('f'), fehler = document.getElementById('fehler'), fertig = document.getElementById('fertig');
+  try { code = decodeURIComponent((location.hash || '').slice(1)); } catch(e) { code = ''; }
+  history.replaceState(null, '', location.pathname);
+  function zeige(t){ fehler.textContent = t; fehler.hidden = !t; }
+  if(!code){ zeige('Bitte den vollständigen Link aus der E-Mail öffnen.'); return; }
+  f.hidden = false;
+  f.onsubmit = function(e){
+    e.preventDefault(); zeige('');
+    var knopf = f.querySelector('button'); knopf.disabled = true;
+    senden('/api/registrierung/bestaetigen', {token: code, passwort: f.passwort.value}).then(
+      function(r){ f.hidden = true; fertig.textContent = r.meldung; fertig.hidden = false; },
+      function(err){ knopf.disabled = false; zeige(err.message); });
+  };
+})();
+</script>{% endblock %}

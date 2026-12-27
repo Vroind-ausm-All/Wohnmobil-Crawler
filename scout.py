@@ -466,6 +466,43 @@ def cmd_mandant(cfg, args):
         print(f"{k:<16} {n['monat']}  " + "  ".join(f"{name}={'–' if wert is None else wert}" for name, wert in z.items()))
 
 
+def cmd_registrierung(cfg, args):
+    """Registrierungen neuer Kunden (P8b-03, F20): ansehen, freischalten, ablehnen."""
+    from wmscout.registrierung import RegistrierungsFehler, Registrierungen
+    try:
+        r = Registrierungen(cfg, BASIS)
+        if args.aktion == "liste":
+            zeilen = r.liste()
+            for z in zeilen:
+                print(f"{z['id']:>4}  {z['status']:<13} {z['firma']} · {z['name']} · {z['email']} · beantragt {z['erstellt'][:16].replace('T', ' ')} · "
+                      f"Kennung {z['vorschlag']}{'' if z['kennung'] else ' (Vorschlag)'}")
+            return print(f"{sum(z['status'] == 'bestaetigt' for z in zeilen)} warten auf Freischaltung")
+        if args.nr is None:
+            sys.exit(f"Aufruf: python scout.py registrierung {args.aktion} NR")
+        if args.aktion == "ablehnen":
+            if not args.bestaetigt:
+                sys.exit(f"Löscht Registrierung {args.nr} mit allen Angaben; es geht keine Mail hinaus. Mit --bestaetigt ausführen.")
+            r.ablehnen(args.nr)
+            return print(f"Registrierung {args.nr} abgelehnt und gelöscht")
+        e = r.freigeben(args.nr, args.kennung)
+    except (RegistrierungsFehler, mandanten.MandantenFehler, MigrationsFehler, sqlite3.Error, OSError) as ex:
+        sys.exit(f"Registrierung: {ex}")
+    print(f"Freigeschaltet: {e['adresse']} (Mandant „{e['kennung']}“)\n"
+          + ("Der Kunde wird per Mail benachrichtigt." if e["mail"] else "Es geht KEINE Mail hinaus – bitte die Adresse selbst weitergeben."))
+
+
+def cmd_plattform(cfg, args):
+    """Öffentliche Registrierung (P8b-03): startet nur mit Freigabe (plattform → aktiv) und vollständiger Konfiguration."""
+    from wmscout.registrierung import RegistrierungsFehler
+    from wmscout.web.registrierung import starte_plattform
+    try:
+        starte_plattform(cfg, BASIS, port=args.port)
+    except RegistrierungsFehler as e:
+        sys.exit(str(e))
+    except OSError as e:
+        sys.exit(f"Port belegt oder nicht verfügbar: {e}")
+
+
 def cmd_eingang(cfg, args):
     """Gemeinsames Plattform-Postfach (P8a-01): Eingangsadresse je Mandant anzeigen bzw. neu erzeugen, Mails abholen und zustellen."""
     import imaplib
@@ -1008,6 +1045,13 @@ def main():
     km = sub.add_parser("kontomail", help="Konto-Mails der Plattform: Warteschlange anzeigen, fällige senden, Testmail")
     km.add_argument("aktion", choices=["status", "senden", "test"])
     km.add_argument("--an", help="nur test: Empfängeradresse")
+    pl = sub.add_parser("plattform", help="öffentliche Registrierung neuer Kunden starten (config.yaml → plattform)")
+    pl.add_argument("--port", type=int, help="Standard: config.yaml → plattform → port (8775)")
+    rg = sub.add_parser("registrierung", help="Registrierungen neuer Kunden ansehen, freischalten, ablehnen")
+    rg.add_argument("aktion", choices=["liste", "freigeben", "ablehnen"])
+    rg.add_argument("nr", nargs="?", type=int)
+    rg.add_argument("--kennung", help="nur freigeben: andere Subdomain als vorgeschlagen")
+    rg.add_argument("--bestaetigt", action="store_true", help="nur ablehnen: Angaben endgültig löschen")
     md = sub.add_parser("mandant", help="Mandanten (mehrere Firmen) anlegen, auflisten, Nutzung je Mandant")
     md.add_argument("aktion", choices=["anlegen", "liste", "nutzung", "abgleich"])
     md.add_argument("kennung", nargs="?", help="nur anlegen: z. B. firma-b (a–z, 0–9, Bindestrich)")
@@ -1043,11 +1087,15 @@ def main():
 
     cfg = lade_config(args.config)
     try:
-        if (args.cmd in ("mandant", "eingang", "kontomail") or (args.cmd == "app" and args.mandanten)
+        if (args.cmd in ("mandant", "eingang", "kontomail", "plattform", "registrierung") or (args.cmd == "app" and args.mandanten)
                 or (args.cmd in ("datenschutz", "sichern") and args.alle_mandanten)):
             logging_einrichten(cfg)
             if args.cmd == "mandant":
                 return cmd_mandant(cfg, args)
+            if args.cmd == "plattform":
+                return cmd_plattform(cfg, args)
+            if args.cmd == "registrierung":
+                return cmd_registrierung(cfg, args)
             if args.cmd == "eingang":
                 return cmd_eingang(cfg, args)
             if args.cmd == "kontomail":

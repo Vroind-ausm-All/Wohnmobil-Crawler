@@ -60,12 +60,22 @@ Start der App (und mit `mandant abgleich`) werden bestehende Ordner übernommen;
   beginnt erst dann. Eine schon vergebene Adresse oder Kennung lehnt der Befehl ab.
 * **Ordner von Hand angelegt oder zurückgespielt:** `mandant abgleich` ausführen.
 * **Adresse in `mandant.yaml` geändert:** `mandant abgleich` und App neu starten; bis dahin ist der Mandant nach dem Abgleich nicht erreichbar. Andere Einstellungen gelten wie bisher nach einem Neustart.
-* **Status:** Nur `aktiv` wird bedient. Die App prüft jede Anfrage gegen das Verzeichnis, ein Wechsel wirkt sofort. Befehl und Oberfläche
-  dafür kommen mit P8b-03/07. Steht ein Kunde auf `anlage`, wurde das Anlegen abgebrochen: denselben Befehl wiederholen.
+* **Status:** Nur `aktiv` wird bedient. Die App prüft jede Anfrage gegen das Verzeichnis, ein Wechsel wirkt sofort. Neue Kunden schaltet
+  `registrierung freigeben` frei (unten); Sperren und eine Oberfläche dafür kommen mit P8b-07. Steht ein Kunde auf `anlage`, wurde das Anlegen abgebrochen: denselben Befehl wiederholen.
 * **Verzeichnis kurz gesperrt oder verschwunden:** Offene Mandanten laufen mit der letzten Zuordnung weiter, neue öffnen erst danach.
 * **Ordner entfernt:** Der Kunde bleibt im Verzeichnis (Zustimmungen), seine Adresse wird beim Abgleich frei, seine Kennung nicht.
   Wird die Adresse neu vergeben, landen Anfragen sofort beim neuen Kunden, nie beim alten.
 * **Sichern:** `python scout.py sichern --alle-mandanten` sichert das Verzeichnis (nach `mandanten/_sicherungen/`) und jeden Mandanten.
+
+## Registrierung neuer Kunden (P8b-03)
+
+Kunden können sich selbst registrieren, sobald der Betreiber den Dienst einschaltet (`docs/SERVERBETRIEB.md` Abschnitt 14). Ablauf: Formular →
+Link per Mail, bestätigt mit dem gewählten Passwort → `registrierung liste` → `registrierung freigeben NR` → Mandant `<kennung>.<kunden_domain>`
+mit dem Kunden als Inhaber. Vor der Bestätigung entsteht kein Mandant; unbestätigte Anträge verfallen nach 24 Stunden.
+
+* **Kennung:** aus dem Firmennamen abgeleitet, bei Gleichheit mit Zähler; mit `--kennung` frei wählbar. Reservierte Namen (`www`, `betrieb`,
+  `verkaufen`, …; Liste `RESERVIERT` in `wmscout/plattform.py`) gelten auch für `mandant anlegen`. Bestehende Mandanten sind nicht betroffen.
+* **Bekannte E-Mail-Adresse:** Das Formular antwortet wie sonst; nur der Inhaber der Adresse erfährt per Mail, dass es schon ein Konto gibt.
 
 ## Konto-Mails (P8b-01)
 

@@ -1,0 +1,37 @@
+# Wohnmobil-Scout – öffentliche Registrierung neuer Kunden (P8b-03, ADR-075). Lauscht nur auf 127.0.0.1:8775, öffentlich nur über Caddy.
+# Startet erst mit config.local.yaml → plattform → aktiv: true, geprüften Rechtstexten und konto_mails (sonst beendet es sich mit Begründung).
+# Kopieren nach /etc/systemd/system/, dann: systemctl daemon-reload && systemctl enable --now wohnmobil-scout-plattform
+[Unit]
+Description=Wohnmobil-Scout Registrierung (127.0.0.1:8775)
+After=network-online.target wohnmobil-scout-app.service
+Wants=network-online.target
+# Fehlkonfiguration (Exit-Code 1) nicht endlos neu starten
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=scout
+Group=scout
+WorkingDirectory=/opt/wohnmobil-scout
+# nur ins Systemprotokoll (journalctl), keine gemeinsame ausgabe/scout.log mehrerer Prozesse (P7-04b)
+Environment=SCOUT_PROTOKOLL_NUR_KONSOLE=1
+EnvironmentFile=/etc/wohnmobil-scout/umgebung
+ExecStart=/opt/wohnmobil-scout/.venv/bin/python scout.py plattform
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/wohnmobil-scout/daten /opt/wohnmobil-scout/mandanten /opt/wohnmobil-scout/ausgabe
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

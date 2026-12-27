@@ -8,12 +8,25 @@ Nur tatsächlich ausgeführte Prüfungen. Nicht Ausgeführtes steht unter „nic
 
 | Prüfung | Ergebnis |
 |---|---|
-| Vollsuite (Linux, Python 3.13), nach den QA-Korrekturen, in drei parallelen Teilen | 2914 passed (867 + 1101 + 946) |
+| Vollsuite (Linux, Python 3.13), zusammengeführt mit P8b-03, in drei parallelen Teilen | 2956 passed (1030 + 921 + 1005) |
 | `tests/test_passwort.py` (ganzer Weg, Ablauf, Einmaligkeit, Kontoaufzählung, Antwortzeit, Bremse, laufende Anmeldung, Rollen, Migration v24 → v25, CLI) | 14 passed (in Vollsuite) |
 | Klicktest in Chromium, 1200 und 375 px (Adresse hinterlegen, Link anfordern, Passwort setzen, alte Sitzung beendet) | in Ordnung, vor den QA-Korrekturen (danach nur Serverlogik geändert) |
 | `ruff check .` | grün |
 | QA-Review (qa-security-reviewer) | Freigabe mit Auflagen; M1, M2, N1–N3 behoben, Korrekturen nicht erneut durch QA geprüft |
 | Echter Mailversand | **nicht geprüft** |
+
+---
+
+## P8b-03 – Registrierung neuer Kunden (27.12.2026) · REVIEW
+
+| Prüfung | Ergebnis |
+|---|---|
+| Vollsuite (Linux, Python 3.13), nach den QA-Korrekturen, in drei parallelen Teilen | 2942 passed (862 + 1111 + 969) |
+| `tests/test_registrierung.py` (ganzer Weg bis zur Anmeldung in der laufenden App, Kontoaufzählung, fremde Adresse, Spamschutz, Kennungen, Abbruch, Gleichzeitigkeit, Migration, CLI) | 41 passed (in Vollsuite) |
+| Klicktest in Chromium, 1200 und 375 px: Registrieren, ungleiche Passwörter, Bestätigen mit falschem und richtigem Passwort, AGB-Seite | in Ordnung, keine Überbreite; Konsole nur das erwartete 403 beim falschen Passwort |
+| `ruff check .` | grün |
+| QA-Review (qa-security-reviewer) | Freigabe mit Auflagen; M1–M4, N1–N3, N8b behoben, N4–N7 und N8a in ADR-075/WORKLOG vermerkt; Korrekturen nicht erneut durch QA geprüft |
+| Echter Mailversand, Domain, Caddy mit On-Demand-TLS, systemd auf einem Server | **nicht geprüft** |
 | Windows | **nicht geprüft** (CI nach dem Push) |
 
 ---

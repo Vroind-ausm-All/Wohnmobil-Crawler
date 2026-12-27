@@ -1,0 +1,11 @@
+Betreff: Ihre Registrierung beim Wohnmobil-Scout
+Guten Tag,
+
+mit dieser E-Mail-Adresse wurde gerade eine Registrierung versucht. Dazu gibt es bei uns schon ein Konto oder einen Antrag, der noch geprüft wird. Es wurde nichts geändert.
+
+Ist Ihr Konto freigeschaltet, melden Sie sich bitte unter der Adresse an, die Sie dazu per E-Mail bekommen haben. Kontakt zu uns finden Sie hier:
+{{ link }}
+
+Waren Sie das nicht, können Sie diese Mail einfach löschen.
+
+Diese Mail wurde automatisch versendet.

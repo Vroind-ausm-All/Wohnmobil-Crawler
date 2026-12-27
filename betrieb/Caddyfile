@@ -51,3 +51,36 @@ verkaufen.example.de {
 #		flush_interval -1
 #	}
 #}
+
+# Registrierung und Kunden-Apps (P8b-03, docs/SERVERBETRIEB.md Abschnitt 14) – nur für den SaaS-Betrieb. Nicht geprüft.
+# Zertifikate je Kunde bei Bedarf: Caddy fragt vorher die Registrierung, ob es den Kunden gibt. Der erste Block gehört an den ANFANG der Datei.
+#{
+#	on_demand_tls {
+#		ask http://127.0.0.1:8775/tls-pruefung
+#	}
+#}
+#scout.example.de {
+#	request_body {
+#		max_size 1MB
+#	}
+#	header {
+#		Strict-Transport-Security "max-age=31536000"
+#		-Server
+#	}
+#	reverse_proxy 127.0.0.1:8775
+#}
+#*.scout.example.de {
+#	tls {
+#		on_demand
+#	}
+#	request_body {
+#		max_size 15MB
+#	}
+#	header {
+#		Strict-Transport-Security "max-age=31536000"
+#		-Server
+#	}
+#	reverse_proxy 127.0.0.1:8765 {
+#		flush_interval -1
+#	}
+#}

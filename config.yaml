@@ -347,6 +347,30 @@ konto_mails:
   passwort_variable: SCOUT_KONTOMAIL_PASSWORT
   max_je_tag: 50                   # je Mandant in 24 Stunden
 
+# Öffentliche Registrierung neuer Kunden (P8b-03, ADR-075, docs/SERVERBETRIEB.md Abschnitt 14): eigener Prozess „python scout.py plattform“.
+# Startet erst mit aktiv: true, Adressen, Impressum, eingerichteten konto_mails und rechtlich geprüften Texten ohne Platzhalter.
+# Neue Kunden schaltet der Betreiber frei: python scout.py registrierung liste | freigeben NR | ablehnen NR
+plattform:
+  aktiv: false                     # Freigabe durch den Betreiber
+  port: 8775                       # lauscht nur auf 127.0.0.1
+  oeffentliche_url: ""             # z. B. https://scout.example.de
+  kunden_domain: ""                # Kunden erhalten <kennung>.<kunden_domain>, z. B. scout.example.de
+  vertrauter_proxy: false          # Pflicht zum Start: true (nur hinter dem eigenen Reverse-Proxy)
+  freigabe_noetig: true            # false: Kunden sind nach der E-Mail-Bestätigung sofort freigeschaltet
+  betreiber_email: ""              # optional: Hinweis bei jeder neuen Registrierung
+  texte_geprueft: false            # true erst nach anwaltlicher Prüfung
+  texte:                           # bei jeder Änderung „version“ erhöhen und den Dienst neu starten; Entwürfe: docs/recht/
+    agb: {datei: "", version: ""}  # z. B. {datei: recht/agb.md, version: "1.0"} (relativ zum Projektordner)
+    av: {datei: "", version: ""}
+    datenschutz: {datei: "", version: ""}
+  min_sekunden: 3                  # Mindest-Ausfüllzeit gegen Programme
+  registrierungen_je_ip_stunde: 5  # Grenzen im Speicher (0 = aus)
+  registrierungen_je_stunde: 30
+  abrufe_je_ip_minute: 60
+  sendungen_je_ip_minute: 20
+  mails_je_tag: 200                # Mails der Registrierung in 24 Stunden
+  impressum: {name: "", anschrift: "", telefon: "", email: "", vertreten_durch: "", register: "", ust_id: ""}
+
 # --- 7b. Team ---------------------------------------------------
 # Gilt nur, wenn Nutzer angelegt sind (python scout.py nutzer anlegen …). Wer ein Inserat übernimmt, reserviert es für
 # die eingestellte Zeit; danach ist es wieder frei, solange noch kein Kontakt bestätigt wurde.

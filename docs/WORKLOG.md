@@ -8,7 +8,7 @@ Wert „–“.
 
 ## P8b-04 – Passwort vergessen (27.12.2026) · Status: REVIEW
 
-- **Auftrag:** Betreiber: „Ja, starte mit P8b-04“. Zweig vom Integrationszweig, nicht von PR #73 (P8b-03, noch offen).
+- **Auftrag:** Betreiber: „Ja, starte mit P8b-04“. Zweig vom Integrationszweig; P8b-03 (PR #73) nach dessen Merge eingearbeitet.
 - **Umsetzung:** Seite `/passwort` (Link anfordern, neues Passwort setzen), E-Mail-Adresse je Zugang (Schema v25, Sicherung vorher; Pflege unter
   „Zugänge“, bei der Einladung per Mail oder mit `scout.py nutzer email`), Tabelle `passwort_links`, Audit-Einträge. `einstellungen` aus P8b-05
   wird damit Schema v26. ADR-076.
@@ -16,8 +16,27 @@ Wert „–“.
   überlebte das Zurücksetzen (Ablauf bestand schon vorher); M2 Dritte konnten die Funktion für eine Adresse einen Tag blockieren; N1 Links
   galten nach Sperren und Entsperren wieder; N2 Zeitunterschied bei lange gesperrter Datenbank; N3 Proxy-Hinweis in der Anleitung. Kein zweiter
   QA-Durchgang.
-- **Offen:** Nach dem Merge von P8b-03 die Adresse des registrierten Inhabers übernehmen, sonst muss er sie selbst eintragen.
+- **Nach dem Merge von P8b-03:** Die bestätigte Adresse des registrierten Inhabers wird bei der Freischaltung übernommen (nicht durch QA geprüft).
 - **Nicht geprüft:** echter Mailanbieter, Windows (CI).
+
+---
+
+## P8b-03 – Registrierung neuer Kunden (27.12.2026) · Status: REVIEW
+
+- **Auftrag:** Betreiber: „Ja starte mit dem nächsten Arbeitspaket“.
+- **Umsetzung:** `wmscout/registrierung.py` (Antrag, Bestätigung, Freischaltung), `wmscout/web/registrierung.py` (Prozess `scout.py plattform`),
+  Seiten `vorlagen/plattform_*.html`, drei neue Konto-Mails, Plattform-Datenbank Schema 2 (Tabelle `registrierungen`, Sicherung vorher),
+  reservierte Kennungen, CLI `registrierung liste|freigeben|ablehnen`, `config.yaml → plattform` (aus), systemd-Vorlage, Caddy-Blöcke,
+  Anleitung (`docs/SERVERBETRIEB.md` Abschnitt 14). ADR-075.
+- **Eigener Fund:** Ein Zeilenumbruch im Firmennamen hätte über den Kommentarkopf der `mandant.yaml` eigene Einstellungen erzeugt.
+- **QA (qa-security-reviewer):** Freigabe mit Auflagen, nichts Kritisches oder Hohes. Behoben: M1 gelöschte Angaben blieben in freien Seiten
+  der Datenbank; M2 höchstens fünf Betreiberhinweise am Tag; M3 IPv6 umging die Grenze je IP, viele Anträge verdrängten die Mail zur
+  Freischaltung; M4 ein Absender konnte eine fremde Adresse sperren; N1 Surrogate im Passwort ergaben 500; N2 vergebener Hostname
+  blockierte die Freischaltung; N3 abgelehnte Wunschkennung blieb stehen; N8b falscher Fotoordner; ein Test ohne Prüfwirkung. **Nicht geändert,**
+  in ADR-075 begründet: N4 Zeitunterschied, N5 Zertifikatslisten, N6 Frist für unentschiedene Anträge, N7 gleichzeitiges Ablehnen. N8a: Der
+  Anmeldename kann bei Punkten leicht abweichen („Dr.Müller“ → „Dr. Müller“), die Mail nennt ihn. Kein zweiter QA-Durchgang.
+- **Tests:** `tests/test_registrierung.py`, Klicktest im Browser – siehe TEST-REPORT.
+- **Nicht geprüft:** Mailanbieter, Domain, Caddy mit On-Demand-TLS, systemd auf einem Server, Windows (CI).
 
 ---
 

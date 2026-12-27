@@ -19,7 +19,7 @@ from wmscout.team import TeamSpeicher
 BETRIEB = BASIS / "betrieb"
 UNITS = ("wohnmobil-scout-app.service", "wohnmobil-scout-portal.service", "wohnmobil-scout-sicherung.service", "wohnmobil-scout-sicherung.timer",
          "wohnmobil-scout-datenschutz.service", "wohnmobil-scout-datenschutz.timer", "wohnmobil-scout-eingang.service",
-         "wohnmobil-scout-eingang.timer")
+         "wohnmobil-scout-eingang.timer", "wohnmobil-scout-plattform.service")
 
 
 def _abschnitte(text: str) -> dict[str, dict[str, list[str]]]:
@@ -65,6 +65,14 @@ def test_systemd_dienste():
     assert "/opt/wohnmobil-scout/mandanten" in s["ReadWritePaths"][0].split() and "umgebung" in s["EnvironmentFile"][0]
     assert s["Environment"] == ["SCOUT_PROTOKOLL_NUR_KONSOLE=1"]
     assert _abschnitte((BETRIEB / "systemd" / UNITS[7]).read_text(encoding="utf-8"))["Install"]["WantedBy"] == ["timers.target"]
+
+
+def test_systemd_registrierung():
+    s = _abschnitte((BETRIEB / "systemd" / UNITS[8]).read_text(encoding="utf-8"))
+    d = s["Service"]
+    assert d["ExecStart"] == ["/opt/wohnmobil-scout/.venv/bin/python scout.py plattform"] and s["Unit"]["StartLimitBurst"] == ["5"]
+    assert d["User"] == ["scout"] and d["ProtectSystem"] == ["strict"] and d["UMask"] == ["0077"] and "umgebung" in d["EnvironmentFile"][0]
+    assert {"/opt/wohnmobil-scout/daten", "/opt/wohnmobil-scout/mandanten"} <= set(d["ReadWritePaths"][0].split())
 
 
 def _unit_meldungen(pfad: Path) -> list[str]:

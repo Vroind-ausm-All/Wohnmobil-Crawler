@@ -1715,9 +1715,32 @@ Format: Kontext · Entscheidung · Alternativen · Folgen. Status: **gilt**, **v
 * **Folgen / offen:** Eine neue Adresse eines geöffneten Mandanten gilt erst nach einem Neustart. Caddy On-Demand-TLS mit Prüfung gegen
   das Verzeichnis folgt mit der Domain (F16).
 
-## ADR-076 – „Passwort vergessen“: Adresse je Zugang, gleiche Antwort in gleicher Zeit · angenommen (27.12.2026)
+## ADR-075 – Registrierung als eigener Prozess, Bestätigung mit Passwort, Kennung aus dem Firmennamen · angenommen (27.12.2026)
 
-(ADR-075 gehört zu P8b-03, PR #73.)
+* **Kontext:** P8b-03 (ADR-070). Neue Kunden sollen sich selbst registrieren; der Betreiber schaltet sie am Anfang frei (F20). Domain (F16),
+  Mailanbieter (F17) und geprüfte Rechtstexte (F21) fehlen noch.
+* **Entscheidung:**
+  1. **Eigener Prozess** `scout.py plattform` nach dem Muster des Ankaufsportals (ADR-068), ausgeliefert ausgeschaltet. Er startet nicht, solange
+     Adressen, Impressum, Mailversand oder geprüfte Texte fehlen oder ein Text noch Platzhalter enthält (Regel 13).
+  2. **Bestätigung mit Link und Passwort:** Sonst könnte jemand ein Konto auf eine fremde Adresse beantragen, und deren Inhaber aktivierte mit
+     einem Klick ein Konto mit fremdem Passwort. Mehrere offene Anträge derselben Adresse sind möglich; der bestätigte gewinnt.
+  3. **Keine Frage nach der Kennung im Formular:** „schon vergeben“ verriete, wer Kunde ist. Sie wird abgeleitet, der Betreiber kann sie bei der
+     Freischaltung ändern. Bekannte E-Mail-Adressen erhalten dieselbe Antwort im Browser und einen Hinweis per Mail.
+  4. **Mandant erst bei der Freischaltung.** Reihenfolge: Kennung merken, Mandant als „wartet“, Inhaber, dann in einer Transaktion
+     Zustimmungen, Status und Löschen des Passwort-Hashes. Jeder Schritt ist wiederholbar, bedient wird erst nach dem letzten.
+  5. **Zustimmung mit Prüfwert:** Gespeichert werden Version und SHA-256-Anfang des angezeigten Texts, dazu die Erklärung als Unternehmer.
+  6. **Mengengrenzen** zusätzlich zum Portal: zwei Anträge je Absender und Zieladresse am Tag; IPv6 zählt je /64 (auch im Portal); eigene
+     Zähler für Freischaltung und Betreiberhinweis, damit viele Anträge sie nicht verdrängen.
+* **Folgen / offen:**
+  * Wer viele Anschlüsse nutzt, kann das Mailkontingent einer Adresse (5 je Tag) oder das der Registrierung weiterhin erschöpfen;
+    Betroffene wenden sich dann an den Betreiber.
+  * Zertifikate je Kunde stehen in öffentlichen Zertifikatslisten und machen Kennungen sichtbar. Wer das vermeiden will, nimmt ein
+    Wildcard-Zertifikat (F16).
+  * Bestätigte Anträge bleiben bis zur Entscheidung des Betreibers liegen; Frist oder Erinnerung mit P8b-07.
+  * Zwischen neuer und bekannter Adresse bleibt ein Zeitunterschied von rund 2 ms (Median, QA-Messung).
+  * `ablehnen` während einer gleichzeitig laufenden Freischaltung kann einen nie bedienten Mandanten „wartet“ hinterlassen.
+
+## ADR-076 – „Passwort vergessen“: Adresse je Zugang, gleiche Antwort in gleicher Zeit · angenommen (27.12.2026)
 
 * **Kontext:** P8b-04 (ADR-070, ADR-073). Zugänge hatten nur Name und Telefon, keine E-Mail-Adresse. Wer sein Passwort vergaß, brauchte den
   Inhaber oder den Betreiber.
@@ -1734,5 +1757,5 @@ Format: Kontext · Entscheidung · Alternativen · Folgen. Status: **gilt**, **v
      laufende Anmeldung mit dem alten Passwort das Zurücksetzen überlebt (QA M1); das gilt auch für Einladung und `nutzer passwort`.
   6. **Keine automatische Anmeldung** danach; die Seite nennt den Anmeldenamen, den man oft ebenso vergessen hat.
 * **Folgen / offen:** Höchstens fünf solcher Mails je Adresse, Firma und Stunde. Wer sie mutwillig von mehreren Anschlüssen auslöst, verhindert
-  weitere bis zu einer Stunde; so lange gelten die zugestellten Links. Je Firma sind es höchstens 200 am Tag (Vierfaches von `max_je_tag`). Eingetragene Adressen werden nicht bestätigt; der Inhaber muss auf Tippfehler achten. Die Adresse des
-  registrierten Inhabers (P8b-03) wird übernommen, sobald beide Pakete im Integrationszweig sind.
+  weitere bis zu einer Stunde; so lange gelten die zugestellten Links. Je Firma sind es höchstens 200 am Tag (Vierfaches von `max_je_tag`). Eingetragene Adressen werden nicht bestätigt; der Inhaber muss auf Tippfehler achten. Bei registrierten Kunden
+  (P8b-03) wird die bestätigte Adresse des Inhabers bei der Freischaltung übernommen.

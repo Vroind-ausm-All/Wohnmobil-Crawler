@@ -16,6 +16,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
 import os
@@ -214,6 +215,17 @@ class PortalAnfrage:
         self.senden(status, text.encode("utf-8"), "text/html; charset=utf-8")
 
     def client_ip(self) -> str:
+        """Schlüssel der Mengengrenzen. IPv6 zählt je /64: Ein Anschluss hat sonst beliebig viele Adressen."""
+        ip = self._absender()
+        try:
+            a = ipaddress.ip_address(ip)
+        except ValueError:
+            return ip
+        if a.version == 6 and a.ipv4_mapped:
+            return str(a.ipv4_mapped)
+        return str(ipaddress.ip_network((int(a), 64), strict=False)) if a.version == 6 else ip
+
+    def _absender(self) -> str:
         weitergeleitet = self.h.headers.get("X-Forwarded-For")
         if self.k.p["vertrauter_proxy"] is True and weitergeleitet:
             return weitergeleitet.split(",")[-1].strip()

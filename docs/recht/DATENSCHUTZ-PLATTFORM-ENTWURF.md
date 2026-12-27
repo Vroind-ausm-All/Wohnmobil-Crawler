@@ -34,7 +34,7 @@ Zeitpunkt und Version der Zustimmung zu AGB und AV-Vertrag, Status des Kontos (z
   [SMTP-DIENST] versandt.
 * **Speicherdauer:** für die Vertragsdauer; nach Vertragsende werden die Kontodaten nach [FRIST] gelöscht, soweit keine
   Aufbewahrungspflicht besteht (Abrechnungsdaten bis zu 10 Jahre, § 147 AO, § 257 HGB).
-* Registrierungen ohne bestätigte E-Mail-Adresse werden nach [7] Tagen gelöscht.
+* Registrierungen ohne bestätigte E-Mail-Adresse werden nach 24 Stunden gelöscht.
 
 ## 4. Bezahlung
 

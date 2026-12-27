@@ -1,0 +1,38 @@
+{% extends "plattform_basis.html" %}
+{% block inhalt %}
+<h1>Wohnmobil-Scout für Ihren Betrieb</h1>
+<p class="leise">Registrierung für gewerbliche Fahrzeughändler. Sie bestätigen zuerst Ihre E-Mail-Adresse{% if freigabe %}, danach prüfen wir die Registrierung und schalten Ihr Konto frei{% endif %}.
+Schon Kunde? Melden Sie sich unter der Adresse an, die Sie per E-Mail bekommen haben.</p>
+<form id="f" autocomplete="on">
+  <label>Firma *<input name="firma" autocomplete="organization" minlength="2" maxlength="60" required></label>
+  <label>Ihr Name * <span class="leise klein">(damit melden Sie sich später an)</span><input name="name" autocomplete="name" minlength="2" maxlength="60" required></label>
+  <label>E-Mail *<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+  <label>Passwort * <span class="leise klein">(mindestens 8 Zeichen)</span><input name="passwort" type="password" autocomplete="new-password" minlength="8" maxlength="200" required></label>
+  <label>Passwort wiederholen *<input name="wiederholt" type="password" autocomplete="new-password" minlength="8" maxlength="200" required></label>
+  <div class="pruef" aria-hidden="true"><label>Bitte leer lassen<input name="feld_leer" tabindex="-1" autocomplete="off"></label></div>
+  <label class="haken"><input type="checkbox" name="unternehmer" required><span>Ich handle als Unternehmer (§ 14 BGB), nicht als Verbraucher. *</span></label>
+  <label class="haken"><input type="checkbox" name="agb" required><span>Ich stimme den <a href="/agb" target="_blank">AGB</a> zu (Version {{ texte.agb.version }}). *</span></label>
+  <label class="haken"><input type="checkbox" name="av" required><span>Ich schließe den <a href="/av-vertrag" target="_blank">Vertrag über die Auftragsverarbeitung</a> ab (Version {{ texte.av.version }}). *</span></label>
+  <p class="leise klein">Wie wir Ihre Daten verarbeiten: <a href="/datenschutz" target="_blank">Datenschutzerklärung</a>.</p>
+  <button class="knopf primaer" type="submit">Registrieren</button>
+</form>
+<p id="fehler" class="hinweis warn" role="alert" hidden></p>
+<p id="fertig" class="hinweis" role="status" hidden></p>
+{% endblock %}
+{% block skript %}<script>
+(function(){
+  var f = document.getElementById('f'), fehler = document.getElementById('fehler'), fertig = document.getElementById('fertig');
+  function zeige(t){ fehler.textContent = t; fehler.hidden = !t; }
+  f.onsubmit = function(e){
+    e.preventDefault(); zeige('');
+    if(f.passwort.value !== f.wiederholt.value){ zeige('Die Passwörter stimmen nicht überein.'); return; }
+    var knopf = f.querySelector('button'), d = {formular: {{ formular | tojson }}};
+    ['firma','email','passwort','feld_leer'].forEach(function(n){ d[n] = f.elements[n].value; });
+    d.name = f.elements['name'].value;
+    ['unternehmer','agb','av'].forEach(function(n){ d[n] = f.elements[n].checked; });
+    knopf.disabled = true;
+    senden('/api/registrierung', d).then(function(r){ f.hidden = true; fertig.textContent = r.meldung; fertig.hidden = false; },
+      function(err){ knopf.disabled = false; zeige(err.message); });
+  };
+})();
+</script>{% endblock %}
