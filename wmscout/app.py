@@ -45,7 +45,7 @@ class Suchlauf:
         self.thread: threading.Thread | None = None
         self.letzter_start: str | None = None
         self.cfg_kopie = lambda: self.cfg    # Momentaufnahme je Lauf: Änderungen in der Oberfläche gelten ab dem nächsten (P8b-05)
-        self.gesperrt = lambda: False        # Mandant vom Betreiber gesperrt (P8b-07): keine neuen Daten
+        self.gesperrt = lambda: False        # Mandant vom Betreiber gesperrt (P8b-07)? Fragt auch die App vor jeder Änderung
         self.bei_ende: list = []           # Rückrufe mit den bewerteten Zeilen (Cache leeren, WhatsApp …)
         self.stand = {"laeuft": False, "meldung": "", "fehler": None, "ende": None, "neue_treffer": 0, "preissenkungen": 0,
                       "nachfassen": 0, "naechste_auto": None}
@@ -184,11 +184,10 @@ class AutoSuche:
 
 
 def baue_handler(k: Kontext | None = None, waehle=None):
-    """Einzelbetrieb: ein Kontext. Mandanten (G2): ``waehle(host) -> (Kontext | None, gesperrt)`` – allein der Hostname entscheidet."""
+    """Einzelbetrieb: ein Kontext. Mandanten (G2): ``waehle(host) -> Kontext | None`` – allein der Hostname entscheidet."""
     class Handler(BaseHTTPRequestHandler):
         server_version = "WohnmobilScout"
         sys_version = ""                 # keine Python-Version im Server-Kopf (G0)
-        gesperrt = False                 # Mandant darf nur lesen (P8b-07); gilt je Anfrage
         timeout = 30                     # langsame/hängende Verbindungen nach 30 s schließen (Slowloris, G0)
 
         def log_message(self, fmt, *args):
@@ -197,7 +196,7 @@ def baue_handler(k: Kontext | None = None, waehle=None):
         def _kontext(self) -> Kontext | None:
             if waehle is None:
                 return k
-            gewaehlt, self.gesperrt = waehle((self.headers.get("Host") or "").strip().lower())
+            gewaehlt = waehle((self.headers.get("Host") or "").strip().lower())
             if gewaehlt is None:            # unbekannter Hostname: Inhalt nicht lesen, keine Mandanten verraten
                 body = b'{"fehler": "Dieser Hostname ist nicht freigegeben"}'
                 self.send_response(403)
@@ -286,28 +285,22 @@ class Mandantenwahl:
         except mandanten.MandantenFehler:
             return kennung in self.gesperrt
 
-    def auswahl(self, host: str) -> tuple[Kontext | None, bool]:
-        """Kontext und ob der Mandant nur lesen darf (P8b-07) – beides bei jeder Anfrage frisch aus dem Verzeichnis."""
-        if k := self.lokal.get(host):
-            return k, self.ist_gesperrt(k.cfg["mandant"]["kennung"])
+    def __call__(self, host: str) -> Kontext | None:
+        if host in self.lokal:
+            return self.lokal[host]
         if not host or len(host) > 260:
-            return None, False
+            return None
         try:
             treffer = self.plattform.bedienter_mandant(host)
         except mandanten.MandantenFehler as e:
             if not self._pausiert(""):
                 log.error("%s – bekannte Adressen werden nach letztem Stand bedient", e)
-            k = self.nach_host.get(host)
-            return k, k is not None and k.cfg["mandant"]["kennung"] in self.gesperrt
+            return self.nach_host.get(host)
         if treffer is None:
             self.nach_host.pop(host, None)
-            return None, False
-        return self._kontext_zu(host, treffer[0]), self._merke(*treffer)
-
-    def __call__(self, host: str) -> Kontext | None:
-        return self.auswahl(host)[0]
-
-    def _kontext_zu(self, host: str, kennung: str) -> Kontext | None:
+            return None
+        self._merke(*treffer)
+        kennung = treffer[0]
         k = self.nach_host.get(host)
         if k is not None and k.cfg["mandant"]["kennung"] == kennung:
             return k
@@ -369,10 +362,11 @@ def erstelle_server_mandanten(grund_cfg: dict, basis: Path, port: int = 8765, lo
     if lokal and kunden[lokal]["status"] not in BEDIENT:
         raise mandanten.MandantenFehler(f"--lokal {lokal}: Mandant ist nicht aktiv")
     wahl = Mandantenwahl(grund_cfg, basis, plattform)
+    wahl.gesperrt = {k for k, x in kunden.items() if x["status"] == GESPERRT}
     for cfg in liste:
         if kunden[cfg["mandant"]["kennung"]]["status"] in BEDIENT:
             wahl.nach_host.update(dict.fromkeys(mandanten.hosts(cfg), wahl.oeffne(cfg)))
-    server = Server(("127.0.0.1", port), baue_handler(waehle=wahl.auswahl))
+    server = Server(("127.0.0.1", port), baue_handler(waehle=wahl))
     if lokal:                                    # erst nach dem Binden: tatsächlicher Port (auch bei Port 0)
         p = server.server_address[1]
         wahl.lokal[f"127.0.0.1:{p}"] = wahl.lokal[f"localhost:{p}"] = wahl.kontexte[lokal][0]

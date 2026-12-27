@@ -127,11 +127,11 @@ class Plattform:
             raise mandanten.MandantenFehler(f"{self.pfad} hat Version {v}, dieses Programm kennt nur {SCHEMA} – bitte das Programm aktualisieren")
         if v == 0:
             raise mandanten.MandantenFehler(f"{self.pfad} ist leer oder kein Kundenverzeichnis – bitte aus {self.wurzel / SICHERUNGEN} zurückspielen")
-        self.sichere(f"vor-v{SCHEMA}")
+        self.sichere(f"vor-v{SCHEMA}", aufraeumen=False)         # öffnen mehrere Prozesse zugleich, verdrängten ihre Kopien sonst ältere
         self._schritte(con)
 
-    def sichere(self, zusatz: str = "") -> Path:
-        return sichere(self.pfad, self.wurzel / SICHERUNGEN, zusatz=zusatz)
+    def sichere(self, zusatz: str = "", aufraeumen: bool = True) -> Path:
+        return sichere(self.pfad, self.wurzel / SICHERUNGEN, zusatz=zusatz, aufraeumen=aufraeumen)
 
     # ---------- Lesen ----------
     def kunden(self) -> dict[str, dict]:

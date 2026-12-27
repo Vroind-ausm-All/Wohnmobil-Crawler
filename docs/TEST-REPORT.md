@@ -4,6 +4,20 @@ Nur tatsächlich ausgeführte Prüfungen. Nicht Ausgeführtes steht unter „nic
 
 ---
 
+## P8b-07 – Betreiber-Verwaltung (27.12.2026) · REVIEW
+
+| Prüfung | Ergebnis |
+|---|---|
+| Vollsuite (Linux, Python 3.13), nach den QA-Korrekturen, in drei parallelen Teilen | 3090 passed (971 + 1106 + 1013) |
+| `tests/test_betrieb.py` (Zugang, Sitzung, CSRF, keine Fachdaten, Sperre sofort und nach Neustart, Portal über HTTP, Migration v2→v3, Kommandozeile) | 24 passed (in Vollsuite) |
+| Klicktest in Chromium, 1200 und 375 px, nach den QA-Korrekturen (Anmelden, Freischalten, Ablehnen, Sperren, Sicht des Kunden, Entsperren) | in Ordnung, keine Überbreite; Konsole nur die erwarteten 401 und 400 |
+| `ruff check .` | grün |
+| QA-Review (qa-security-reviewer) | Freigabe mit Auflagen; Befunde behoben bzw. dokumentiert, Korrekturen nicht erneut durch QA geprüft |
+| Echtes Tailscale, systemd-Dienst, Laufzeit mit vielen Kunden, Offline-Entwürfe während einer Sperre | **nicht geprüft** |
+| Windows | **nicht geprüft** (CI nach dem Push) |
+
+---
+
 ## P8b-06 – Einrichtungsassistent (27.12.2026) · REVIEW
 
 | Prüfung | Ergebnis |

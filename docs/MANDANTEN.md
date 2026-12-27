@@ -69,12 +69,29 @@ Start der App (und mit `mandant abgleich`) werden bestehende Ordner übernommen;
   beginnt erst dann. Eine schon vergebene Adresse oder Kennung lehnt der Befehl ab.
 * **Ordner von Hand angelegt oder zurückgespielt:** `mandant abgleich` ausführen.
 * **Adresse in `mandant.yaml` geändert:** `mandant abgleich` und App neu starten; bis dahin ist der Mandant nach dem Abgleich nicht erreichbar. Andere Einstellungen gelten wie bisher nach einem Neustart.
-* **Status:** Nur `aktiv` wird bedient. Die App prüft jede Anfrage gegen das Verzeichnis, ein Wechsel wirkt sofort. Neue Kunden schaltet
-  `registrierung freigeben` frei (unten); Sperren und eine Oberfläche dafür kommen mit P8b-07. Steht ein Kunde auf `anlage`, wurde das Anlegen abgebrochen: denselben Befehl wiederholen.
+* **Status:** Bedient werden `aktiv` und `gesperrt` (nur lesen). Die App prüft jede Anfrage gegen das Verzeichnis, ein Wechsel wirkt sofort. Neue Kunden schaltet
+  `registrierung freigeben` oder die Betreiber-Verwaltung frei (beides unten). Steht ein Kunde auf `anlage`, wurde das Anlegen abgebrochen: denselben Befehl wiederholen.
 * **Verzeichnis kurz gesperrt oder verschwunden:** Offene Mandanten laufen mit der letzten Zuordnung weiter, neue öffnen erst danach.
 * **Ordner entfernt:** Der Kunde bleibt im Verzeichnis (Zustimmungen), seine Adresse wird beim Abgleich frei, seine Kennung nicht.
   Wird die Adresse neu vergeben, landen Anfragen sofort beim neuen Kunden, nie beim alten.
 * **Sichern:** `python scout.py sichern --alle-mandanten` sichert das Verzeichnis (nach `mandanten/_sicherungen/`) und jeden Mandanten.
+
+## Kunden sperren und verwalten (P8b-07)
+
+`python scout.py betrieb` startet die Betreiber-Verwaltung (Einrichtung: `docs/SERVERBETRIEB.md`, Abschnitt 15). Sie zeigt je Kunde Status, Tarif,
+Zahl der Zugänge, Tag der letzten Anmeldung, Speicherbedarf und fünf Anzahlen des laufenden Monats – keine Inserate, Verkäufer oder Namen von
+Mitarbeitern. Ankäufe, Verkäufe und Gebote eines Kunden zeigt sie bewusst nicht.
+
+**Sperren** heißt „nur lesen“ und gilt ab der nächsten Anfrage:
+
+| Bleibt möglich | Geht nicht |
+|---|---|
+| Anmelden, alle Seiten lesen, Passwort zurücksetzen | jede Änderung, neue Zugänge, Einladungen einlösen |
+| Widerruf einer Einwilligung, fällige Daten löschen (DSGVO) | Suchlauf und Auto-Suche, Import |
+| Ankaufsportal: Status abfragen und Anfrage löschen | Ankaufsportal: neue Anfragen und Fotos |
+
+Der Kunde sieht einen Hinweis, bekommt aber keine Nachricht. Suchagenten-Mails werden weiter zugestellt und nach dem Entsperren eingelesen.
+Ein gerade laufender Suchlauf wird noch beendet. Laufende Auktionen enden zu ihrer Zeit, obwohl niemand mehr bieten kann – vorher abwarten oder abbrechen lassen. Befehle auf dem Server (`scout.py --mandant …`) sind nicht gesperrt.
 
 ## Registrierung neuer Kunden (P8b-03)
 

@@ -155,7 +155,8 @@ class BetriebAnfrage(PortalAnfrage):
 
     def anmelden(self, daten: dict):
         k, name, passwort = self.k, daten.get("name"), daten.get("passwort")
-        if not isinstance(name, str) or not isinstance(passwort, str) or len(name) > 60 or len(passwort) > betrieb.MAX_PASSWORT:
+        if not isinstance(name, str) or not isinstance(passwort, str) or len(name) > 60 or len(passwort) > betrieb.MAX_PASSWORT \
+                or re.search("[\ud800-\udfff]", name + passwort):
             raise Antwort(400, "ungültige Anfrage")
         ip = self.client_ip()
         with k.aktion:                                           # nacheinander: gleichzeitige Versuche umgehen die Bremse nicht
@@ -165,6 +166,7 @@ class BetriebAnfrage(PortalAnfrage):
             if not zugang:
                 k.bremse.fehlschlag(ip, name)
                 raise Antwort(401, "Name oder Passwort stimmt nicht")
+            k.bremse.erfolg(ip, name)
         token = k.sitzung_anlegen(*zugang)
         https = "" if (self.h.headers.get("Host") or "").startswith(("127.0.0.1:", "localhost:")) else "; Secure"
         self.senden(200, b'{"ok": true}', "application/json; charset=utf-8",
@@ -182,7 +184,9 @@ def bearbeite(handler, k: BetriebKontext, methode: str):
         a.json(409, {"fehler": str(e)})
     except (reg.RegistrierungsFehler, betrieb.BetriebFehler, MandantenFehler, MigrationsFehler) as e:
         log.warning("Betreiber-Verwaltung: %s", e)
-        a.json(400, {"fehler": str(e)}) if methode == "POST" else a.json(503, {"fehler": "Kundenverzeichnis nicht lesbar – Details im Protokoll"})
+        if methode == "GET" or a.pfad == "/api/anmelden" or isinstance(e.__cause__, (sqlite3.Error, OSError)):       # technisch: keine Pfade zeigen
+            return a.json(503, {"fehler": "Kundenverzeichnis zurzeit nicht lesbar – bitte erneut versuchen, Details im Protokoll des Servers"})
+        a.json(400, {"fehler": str(e)})
     except (sqlite3.Error, OSError):
         log.exception("Betreiber-Verwaltung: %s %s", methode, a.pfad)
         a.json(503, {"fehler": "Zurzeit nicht möglich – bitte erneut versuchen"})

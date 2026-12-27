@@ -5,10 +5,13 @@ GRENZE: Tailscale ist nicht beteiligt; geprüft werden nur Hostnamen und Kopfzei
 # ruff: noqa: F811 – Fixtures aus anderen Testmodulen werden importiert und als Parameter genutzt
 from __future__ import annotations
 
+import json
 import re
 import shutil
+import socket
 import sqlite3
 import threading
+import time
 from datetime import datetime
 
 import pytest
@@ -16,14 +19,16 @@ import pytest
 from tests.daten import BASIS
 from tests.test_cli import _scout
 from tests.test_handy import Client
-from tests.test_portal import Uhr, rufe
+from tests.test_portal import GUELTIG, Uhr, anfrage, formular, foto, rufe, status_token
 from tests.test_registrierung import GUT, pcfg  # noqa: F401 – Fixture
 from wmscout import betrieb, mandanten, plattform
 from wmscout import registrierung as reg
 from wmscout.app import AutoSuche, erstelle_server_mandanten
+from wmscout.datenbank import Datenbank
 from wmscout.mandanten import MandantenFehler
 from wmscout.plattform import AKTIV, GESPERRT, WARTET, Plattform, StatusKonflikt
 from wmscout.web.betrieb import COOKIE, DAUER, LEERLAUF, erstelle_betrieb, starte_betrieb
+from wmscout.web.portal import erstelle_portal
 
 PW = "ein-langes-passwort"
 
@@ -203,7 +208,7 @@ def test_sperre_wirkt_sofort_schreiben_403_lesen_bleibt(app, srv):
     assert rufe(srv, "POST", "/api/kunden/firma-a/sperren", {}, kopf=b)[0] == 200
     s, d, _ = anna("POST", "/api/einstellungen", {"werte": {"anschreiben.ort": "Bonn"}})
     assert s == 403 and d["grund"] == "gesperrt" and k.cfg["anschreiben"]["ort"] == "Köln"
-    for pfad in ("/api/suchlauf", "/api/import/text", "/api/nutzer/einladen", "/api/status", "/api/einladung", "/api/zugaenge/mobilede/test",
+    for pfad in ("/api/suchlauf", "/api/import/text", "/api/nutzer/einladen", "/api/status", "/api/zugaenge/mobilede/test",
                  "/api/einrichtung", "/api/gibtsnicht", "/api/verkaufsanfrage/1/status"):
         assert anna("POST", pfad, {})[:2] == (403, d), pfad
     for pfad in ("/", "/m", "/api/heute", "/api/fahrzeuge", "/einstellungen", "/api/ich"):
@@ -229,7 +234,8 @@ def test_sperre_haelt_neustart_stoerung_und_lokal(app, srv, grund, tmp_path, mon
             c = Client(port, host=host).anmelden("Geheimname Anna")
             assert c("GET", "/api/fahrzeuge")[0] == 200 and c("POST", "/api/notiz", {})[0] == 403
         c = Client(port, host="a.test").anmelden("Geheimname Anna")
-        monkeypatch.setattr(s2.wahl.plattform, "bedienter_mandant", lambda h: (_ for _ in ()).throw(MandantenFehler("belegt")))
+        for m in ("bedienter_mandant", "status"):
+            monkeypatch.setattr(s2.wahl.plattform, m, lambda *a: (_ for _ in ()).throw(MandantenFehler("belegt")))
         assert c("POST", "/api/notiz", {})[1]["grund"] == "gesperrt"                                      # Verzeichnis gestört: letzter Stand
     finally:
         s2.shutdown()
@@ -256,20 +262,82 @@ def test_postfach_laesst_mails_gesperrter_kunden_liegen(srv, grund, tmp_path, mo
     assert "gesperrt" in erg["firma-a"] and isinstance(erg["firma-b"], dict) and not fehler
 
 
-def test_portal_eines_gesperrten_kunden(srv, grund, tmp_path):
-    from wmscout.datenbank import Datenbank
-    from wmscout.web.portal import PortalKontext
+def test_portal_eines_gesperrten_kunden(srv, grund, tmp_path, uhr, monkeypatch):
     m = mandanten.mandant_cfg(grund, tmp_path, "firma-a")
     db = Datenbank(str(tmp_path / m["ausgabe"]["datenbank"]))
+    portal = starte(erstelle_portal(m, db, tmp_path, port=0, schluessel="s" * 40, uhr=uhr))
+    p = srv.kontext.plattform
     try:
-        k = PortalKontext(m, db, tmp_path, tmp_path / "f", "s" * 40)
-        assert k.gesperrt() is False
-        srv.kontext.plattform.wechseln("firma-a", AKTIV, GESPERRT, "Test")
-        assert k.gesperrt() is True
-        k.cfg = {**m, "mandant": None}
-        assert k.gesperrt() is False                                                                   # eigener Betrieb ohne Mandanten
+        s, d, _ = anfrage(portal, uhr)
+        assert s == 200
+        token = formular(portal, uhr)
+        p.wechseln("firma-a", AKTIV, GESPERRT, "Test")
+        seite = rufe(portal, "GET", "/verkaufen")[1]
+        assert "keine neuen Anfragen" in seite and "<form" not in seite and "Impressum" in seite
+        monkeypatch.setattr(Plattform, "status", lambda *a: (_ for _ in ()).throw(MandantenFehler("belegt")))         # letzter Stand gilt
+        assert rufe(portal, "POST", "/api/portal/anfrage", {**GUELTIG, "formular": token, "feld_leer": ""})[0] == 503
+        assert foto(portal, d["upload"])[0] == 503
+        t = status_token(d)
+        assert rufe(portal, "POST", "/api/portal/status", {"token": t})[0] == 200                              # Rechte der Verkäufer bleiben
+        assert rufe(portal, "POST", "/api/portal/loeschen", {"token": t, "bestaetigt": True})[0] == 200
+        assert db.con.execute("SELECT COUNT(*) FROM verkaufsanfragen").fetchone()[0] == 1
     finally:
+        portal.shutdown()
+        portal.server_close()
         db.con.close()
+
+
+def test_sperre_gilt_fuer_schon_begonnene_anfragen(app, srv):
+    """QA M1: Kopf und Anfang des Inhalts vor der Sperre gesendet, Rest danach."""
+    port, k = app.server_address[1], app.mandanten["firma-a"][0]
+    anna = Client(port, host="a.test").anmelden("Geheimname Anna")
+    inhalt = json.dumps({"werte": {"anschreiben.ort": "Zuspaet"}}).encode()
+    with socket.create_connection(("127.0.0.1", port), timeout=10) as v:
+        v.sendall(f"POST /api/einstellungen HTTP/1.1\r\nHost: a.test\r\nCookie: {anna.cookie}\r\nX-Scout-Token: {anna.csrf}\r\n"
+                  f"Content-Type: application/json\r\nContent-Length: {len(inhalt)}\r\nConnection: close\r\n\r\n".encode() + inhalt[:5])
+        time.sleep(0.4)
+        srv.kontext.plattform.wechseln("firma-a", AKTIV, GESPERRT, "Test")
+        v.sendall(inhalt[5:])
+        assert b" 403 " in v.recv(4096).split(b"\r\n")[0]
+    assert k.cfg["anschreiben"]["ort"] != "Zuspaet"
+
+
+def test_sperre_nach_neustart_mit_gestoertem_verzeichnis(app, srv, grund, tmp_path, monkeypatch):
+    """QA M2: Der letzte bekannte Stand kommt schon vom Start, nicht erst von der ersten Anfrage."""
+    srv.kontext.plattform.wechseln("firma-a", AKTIV, GESPERRT, "Test")
+    s2 = erstelle_server_mandanten(grund, tmp_path, port=0)
+    try:
+        for m in ("bedienter_mandant", "status"):
+            monkeypatch.setattr(s2.wahl.plattform, m, lambda *a: (_ for _ in ()).throw(MandantenFehler("belegt")))
+        assert s2.wahl("a.test") is not None and s2.mandanten["firma-a"][1].gesperrt() is True and s2.mandanten["firma-b"][1].gesperrt() is False
+    finally:
+        s2.server_close()
+
+
+def test_sperre_verraet_sich_unangemeldeten_nicht(app, srv):
+    k = app.mandanten["firma-a"][0]
+    token = k.team.einladen("Neu", "mitarbeiter")[1]
+    srv.kontext.plattform.wechseln("firma-a", AKTIV, GESPERRT, "Test")
+    fremd = Client(app.server_address[1], host="a.test")
+    assert fremd("POST", "/api/zugaenge/mobilede/test", {})[0] == 401
+    assert fremd("POST", "/api/einladung", {"token": "x" * 43, "passwort": "sicher1234"})[0] == 410
+    assert fremd("POST", "/api/einladung", {"token": token, "passwort": "sicher1234"})[1]["grund"] == "gesperrt"
+    srv.kontext.plattform.wechseln("firma-a", GESPERRT, AKTIV, "Test")
+    assert fremd("POST", "/api/einladung", {"token": token, "passwort": "sicher1234"})[0] == 200          # Einladung blieb gültig
+    z = betrieb.kennzahlen(srv.kontext.plattform.cfg, srv.kontext.plattform.basis, "firma-a")
+    assert z["letzte_anmeldung"] == datetime.now().strftime("%Y-%m-%d")                                  # Einlösen meldet an (QA N2)
+
+
+def test_anmeldung_bei_stoerung_und_ungueltigen_zeichen(srv):
+    assert rufe(srv, "POST", "/api/anmelden", roh=b'{"name": "\\ud800a", "passwort": "x"}')[0] == 400
+    for _ in range(4):
+        rufe(srv, "POST", "/api/anmelden", {"name": "Chef", "passwort": "falsch"})
+    anmelden(srv)
+    rufe(srv, "POST", "/api/anmelden", {"name": "Chef", "passwort": "falsch"})
+    anmelden(srv)                                                                                       # Erfolg setzt die Bremse zurück (QA N5)
+    srv.kontext.plattform.pfad.write_bytes(b"kaputt" * 500)
+    s, d, _ = rufe(srv, "POST", "/api/anmelden", {"name": "Chef", "passwort": PW})
+    assert s == 503 and "sqlite" not in d["fehler"] and "/" not in d["fehler"]
 
 
 def test_wechseln_nur_erlaubt_und_mit_protokoll(srv, monkeypatch):

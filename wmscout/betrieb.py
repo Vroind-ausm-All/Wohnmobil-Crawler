@@ -116,7 +116,7 @@ def kennzahlen(cfg: dict, basis: Path, kennung: str, monat: str | None = None) -
             con.row_factory = sqlite3.Row
             zaehler = nutzung(SimpleNamespace(con=con), monat)["zaehler"]
             nutzer = con.execute("SELECT COUNT(*) FROM nutzer WHERE aktiv=1 AND rolle<>?", (HAENDLER,)).fetchone()[0]
-            zuletzt = con.execute("SELECT MAX(zeitpunkt) FROM audit WHERE aktion='login' AND status=200").fetchone()[0]
+            zuletzt = con.execute("SELECT MAX(zeitpunkt) FROM audit WHERE aktion IN ('login', 'einladung') AND status=200").fetchone()[0]
     except sqlite3.Error as e:
         log.warning("Betreiber-Verwaltung: Zahlen von „%s“ nicht lesbar (%s)", kennung, type(e).__name__)
         return erg

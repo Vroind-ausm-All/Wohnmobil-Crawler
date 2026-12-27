@@ -71,7 +71,7 @@ td,th{text-align:left!important;vertical-align:top;padding:4px 8px 4px 0;border-
   }
   function jeder(auswahl, fn){ document.querySelectorAll(auswahl).forEach(function(b){ b.onclick = function(){ fn(b, b.closest('section')); }; }); }
   jeder('[data-sperren]', function(b, s){
-    if(confirm(s.dataset.name + ' sperren?\n\nAlle Zugänge können dann nur noch lesen. Das gilt sofort. Es geht keine Nachricht an den Kunden.')) los(b, '/api/kunden/' + s.dataset.kunde + '/sperren');
+    if(confirm(s.dataset.name + ' sperren?\n\nAlle Zugänge können dann nur noch lesen. Das gilt sofort; laufende Auktionen enden trotzdem zu ihrer Zeit. Es geht keine Nachricht an den Kunden.')) los(b, '/api/kunden/' + s.dataset.kunde + '/sperren');
   });
   jeder('[data-entsperren]', function(b, s){ if(confirm(s.dataset.name + ' entsperren?')) los(b, '/api/kunden/' + s.dataset.kunde + '/entsperren'); });
   jeder('[data-freigeben]', function(b, s){

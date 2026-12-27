@@ -385,7 +385,6 @@ class Anfrage:
         self.pfad, self.query = url.path.rstrip("/") or "/", parse_qs(url.query)
         cookie = SimpleCookie(handler.headers.get("Cookie") or "")
         self.sitzung = cookie[COOKIE].value if COOKIE in cookie else None
-        self.gesperrt = getattr(handler, "gesperrt", False)
         self.nutzer: dict | None = None
         self.verzoegern = False          # nach Fehlanmeldung – außerhalb der Sperre warten
         self.status: int | None = None   # gesendeter Status (Audit-Protokoll)
@@ -436,6 +435,11 @@ class Anfrage:
         """Vor allem anderen (auch vor dem Lesen des Inhalts): nur freigegebene Hostnamen."""
         if (self.h.headers.get("Host") or "").strip().lower() not in self.k.erlaubte_hosts(self.h.server.server_address[1]):
             raise Antwort(403, "Dieser Hostname ist nicht freigegeben (config.yaml → app → oeffentliche_url)", grund="zugriff")
+
+    @property
+    def gesperrt(self) -> bool:
+        """Frisch aus dem Kundenverzeichnis: Eine Sperre gilt auch für Anfragen, deren Inhalt noch unterwegs war."""
+        return self.k.suchlauf.gesperrt()
 
     def pruefe_sperre(self):
         if self.gesperrt and not _TROTZ_SPERRE.fullmatch(self.pfad):
@@ -1016,6 +1020,7 @@ class Anfrage:
             raise Antwort(410, "Einladung ungültig, abgelaufen oder schon eingelöst – bitte eine neue anfordern")
         neu = hash_passwort(passwort)                                   # teuer – bewusst ohne Sperre
         with k.sperre:
+            self.pruefe_sperre()
             e = k.team.einladung_einloesen(token, neu)
             if not e:
                 raise Antwort(410, "Einladung ungültig, abgelaufen oder schon eingelöst – bitte eine neue anfordern")
@@ -1086,6 +1091,7 @@ class Anfrage:
         k = self.k
         with k.sperre:
             self.pruefe_zugriff(aendernd=True)
+            self.pruefe_sperre()
             self.nur_inhaber()
             try:
                 vorbereitet = k.zugaenge.test_vorbereiten(plattform)
@@ -2565,14 +2571,12 @@ def _bearbeite(a: Anfrage, handler, k: Kontext, methode: str):
             if a.pfad == "/api/login":
                 return a.login(daten)              # eigene Sperrführung (scrypt ohne globale Sperre)
             if a.pfad == "/api/einladung":
-                a.pruefe_sperre()
                 return a.einladung_einloesen(daten)                # ebenso (F4)
             if a.pfad == "/api/passwort/vergessen":
                 return a.passwort_vergessen(daten)                 # ebenso, Wartezeit ohne Sperre (P8b-04)
             if a.pfad == "/api/passwort/neu":
                 return a.passwort_neu(daten)
             if m := re.fullmatch(r"/api/zugaenge/(\w+)/test", a.pfad):
-                a.pruefe_sperre()
                 return a.zugang_testen(m.group(1))                 # Anfrage an den Anbieter ohne globale Sperre (F4)
         with k.sperre:
             try:

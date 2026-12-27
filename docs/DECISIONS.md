@@ -1801,3 +1801,22 @@ Format: Kontext · Entscheidung · Alternativen · Folgen. Status: **gilt**, **v
      Speicher des Geräts. Nach dem Assistenten geht es dorthin zurück, wo die App geöffnet wurde.
   5. **Kein Fehler im Eingang darf den Weg in die App versperren:** Die Seite liest nur die Adresse, nicht die Mail-Ablage (QA M4).
 * **Folgen / offen:** Suchprofile und Bewertung fragt der Assistent nicht ab; die Grundwerte gelten, bis der Inhaber sie ändert.
+
+## ADR-079 – Betreiber-Verwaltung als eigener Prozess, Sperre „nur lesen“ je Anfrage · angenommen (27.12.2026)
+
+* **Kontext:** P8b-07 (ADR-070 Punkt 4, F20). Der Betreiber schaltet neue Kunden selbst frei und braucht einen Überblick und eine Sperre, ohne
+  Fachdaten seiner Kunden zu sehen.
+* **Entscheidung:**
+  1. **Eigener Server-Prozess** wie Portal und Registrierung, nur auf 127.0.0.1. Als Adresse von außen gilt allein ein Tailscale-Name
+     (`*.ts.net`); Anfragen über Tailscale-Funnel werden abgewiesen.
+  2. **Eigene Zugänge** in `plattform.sqlite`, angelegt nur auf der Kommandozeile. Kein Kundenkonto öffnet die Verwaltung, auch lokal gilt
+     das Passwort. Sitzungen stehen nur im Speicher und enden nach 12 Stunden, nach einer Stunde Ruhe oder mit dem Passwort.
+  3. **Nur Anzahlen:** Die Datenbank eines Kunden wird lesend geöffnet und nie migriert. Ankäufe, Verkäufe, Gebote und Namen der Mitarbeiter
+     bleiben ihm vorbehalten.
+  4. **Gesperrt heißt nur lesen**, geprüft bei jeder Anfrage gegen das Verzeichnis. Verboten ist jeder POST außer einer kurzen Positivliste:
+     Anmeldung, Passwort, Vorschauen – und Löschpflichten nach DSGVO, denn der Verkäufer darf nicht unter dem Verhältnis zwischen Anbieter und
+     Kunde leiden. Bei gestörtem Verzeichnis gilt der letzte bekannte Stand.
+  5. **Kein Protokoll, keine Aktion:** Jede Aktion steht in derselben Transaktion im nur anfügbaren `protokoll`, auch die der Kommandozeile und
+     der automatischen Freischaltung. Festgehalten werden nur Kennung oder Nummer; abgelehnte Anträge sind damit wirklich gelöscht.
+* **Folgen / offen:** Fristen und automatische Übergänge (überfällig, gekündigt) kommen mit P8c-02, der Datenexport mit P8b-08, ein zweiter
+  Faktor mit 8d. Gesperrte Kunden werden nicht benachrichtigt.
