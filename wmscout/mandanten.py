@@ -25,6 +25,9 @@ GESPERRT = ("ausgabe", "sicherung", "import", "mandant", "mandanten", "postfach"
 # Nie von config.yaml erben: Adresse/Hostnamen und Versandwege (sonst sendete ein Mandant über das Konto der Hauptfirma)
 NICHT_ERBEN_APP = ("oeffentliche_url", "erlaubte_hosts")
 AUS_OHNE_EIGENE_ANGABE = ("whatsapp", "email")
+# Kontaktdaten und Standort der Hauptfirma: leer, bis der Mandant eigene angibt – seit P8b-05 sieht sein Inhaber die Werte unter „Einstellungen“
+LEER_OHNE_EIGENE_ANGABE = {"email": {"empfaenger": ""}, "whatsapp": {"empfaenger_treffer": []},
+                           "anschreiben": {"ansprechpartner": "", "telefon": "", "ort": "", "plz": ""}}
 
 
 class MandantenFehler(ValueError):
@@ -82,6 +85,9 @@ def mandant_cfg(grund_cfg: dict, basis: Path, kennung: str) -> dict:
     for k in AUS_OHNE_EIGENE_ANGABE:
         if isinstance(grund.get(k), dict):
             grund[k]["aktiv"] = False
+    for k, leer in LEER_OHNE_EIGENE_ANGABE.items():
+        if isinstance(grund.get(k), dict):
+            grund[k].update(copy.deepcopy(leer))
     cfg = _mischen(grund, eigen)
     rel = Path(_wurzel_text(grund_cfg)) / kennung
     cfg["ausgabe"] = {**(grund_cfg.get("ausgabe") or {}), "ordner": str(rel / "ausgabe"), "datenbank": str(rel / "daten" / "anzeigen.sqlite")}

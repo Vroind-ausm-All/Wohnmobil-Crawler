@@ -1,7 +1,7 @@
 # Vertrag über die Auftragsverarbeitung nach Art. 28 DSGVO
 
 > **ENTWURF [VERSION] vom [DATUM] – keine Rechtsberatung, vor Verwendung anwaltlich prüfen lassen** (`docs/recht/README.md`).
-> Anlagen 1–3 beschreiben den tatsächlichen Stand der Software (Integrationszweig, Schema v25); bei Änderungen der Software mitpflegen.
+> Anlagen 1–3 beschreiben den tatsächlichen Stand der Software (Integrationszweig, Schema v26); bei Änderungen der Software mitpflegen.
 
 zwischen dem Kunden („Verantwortlicher“) und [ANBIETER], [ANSCHRIFT] („Auftragsverarbeiter“).
 

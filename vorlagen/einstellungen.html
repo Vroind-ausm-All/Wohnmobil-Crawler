@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#24524a">
+<link rel="icon" href="/static/icon-192.png">
+<title>Einstellungen – {{ firma }}</title>
+<link rel="stylesheet" href="/static/mobil.css">
+<style>
+main{max-width:900px;margin:0 auto;padding:16px 16px 96px}
+nav.oben{display:flex;gap:12px;justify-content:flex-end;font-size:14px;flex-wrap:wrap}
+.feld{padding:12px 0;border-bottom:1px solid var(--line)} .feld:last-child{border-bottom:0}
+.feld .zeile{display:flex;align-items:center;justify-content:flex-start;gap:8px;margin-top:4px} .zeile input,.zeile select{margin:0} .zeile input[type=number]{max-width:160px}
+.feld textarea{min-height:140px} .feld textarea.brief{min-height:320px;font-size:14px}
+.feld .leise{margin:4px 0 0;font-size:13px} .feld .fehler{margin:4px 0 0} .feld .fehler:empty{display:none}
+.zurueck{background:none;border:0;padding:4px 0;color:inherit;text-decoration:underline;font:inherit;font-size:13px;cursor:pointer}
+.vorschau{white-space:pre-wrap;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;font-size:14px}
+.leiste{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:10px 16px;display:flex;gap:12px;align-items:center;justify-content:center}
+.leiste p{margin:0} .ok{color:var(--gruen,#2f7d32)}
+</style>
+</head>
+<body>
+<main>
+  <nav class="oben"><a href="/">Ankaufsliste</a><a href="/zugaenge">Zugänge</a><a href="/eingang">Eingang</a><a href="/status">Status</a></nav>
+  <h1>Einstellungen</h1>
+  {% if gespeichert %}<p class="ok" role="status">Gespeichert. Die Änderungen gelten sofort.</p>{% endif %}
+  <form id="formular" novalidate>
+  {% for g in gruppen %}
+  <h2>{{ g.name }}</h2>
+  {% if g.hinweis %}<p class="leise">{{ g.hinweis }}</p>{% endif %}
+  <div class="karte">
+    {% for f in g.felder %}
+    <div class="feld" data-feld="{{ f.schluessel }}" data-typ="{{ f.typ }}">
+      <label for="f-{{ f.schluessel }}">{{ f.name }}</label>
+      {% if f.typ == 'vorlage' %}
+      <textarea class="brief" id="f-{{ f.schluessel }}" maxlength="6000" spellcheck="true">{{ '\n' }}{{ f.wert }}</textarea>
+      {% elif f.typ in ('liste', 'telefone') %}
+      <textarea id="f-{{ f.schluessel }}">{{ '\n' }}{{ f.wert | join('\n') }}</textarea>
+      {% else %}
+      <div class="zeile">
+        {% if f.typ == 'ja' %}<input type="checkbox" id="f-{{ f.schluessel }}"{{ ' checked' if f.wert }}>
+        {% elif f.typ == 'wahl' %}<select id="f-{{ f.schluessel }}">{% for w, n in f.wahl %}<option value="{{ w }}"{{ ' selected' if w == f.wert }}>{{ n }}</option>{% endfor %}</select>
+        {% elif f.typ in ('ganz', 'zahl', 'prozent') %}<input type="number" id="f-{{ f.schluessel }}" value="{{ f.wert }}" min="{{ f.von }}" max="{{ f.bis }}" step="{{ '1' if f.typ == 'ganz' else 'any' }}">
+        {% else %}<input type="{{ 'email' if f.typ == 'email' else 'text' }}" id="f-{{ f.schluessel }}" value="{{ f.wert }}" maxlength="{{ f.bis }}"{{ ' inputmode=numeric' if f.typ == 'plz' }} autocomplete="off">{% endif %}
+        {% if f.einheit %}<span>{{ f.einheit }}</span>{% endif %}
+      </div>
+      {% endif %}
+      <p class="fehler" role="alert"></p>
+      {% if f.hilfe %}<p class="leise">{{ f.hilfe }}</p>{% endif %}
+      {% if f.schluessel == 'email.empfaenger' and not mail_aktiv %}<p class="leise">Die Treffer-Mail ist noch nicht eingerichtet. Das übernimmt der Betreiber.</p>{% endif %}
+      {% if f.schluessel == 'whatsapp.empfaenger_treffer' and not whatsapp_aktiv %}<p class="leise">WhatsApp-Nachrichten sind noch nicht eingerichtet. Das übernimmt der Betreiber.</p>{% endif %}
+      {% if f.typ == 'vorlage' %}<button class="knopf klein" type="button" data-vorschau>Vorschau</button>
+      <p class="vorschau" hidden></p>{% endif %}
+      {% if f.geaendert %}<p class="leise">Geändert am {{ f.geaendert_am[8:10] }}.{{ f.geaendert_am[5:7] }}.{{ f.geaendert_am[:4] }}{% if f.geaendert_von %} von {{ f.geaendert_von }}{% endif %}
+        · <button class="zurueck" type="button" data-grundwert>{% if f.typ in ('ganz', 'zahl', 'prozent') %}Grundwert {{ f.grundwert }} {{ f.einheit }} wiederherstellen{% else %}Grundwert wiederherstellen{% endif %}</button></p>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% if g.name == 'Anschreiben' %}
+  <details class="karte"><summary>Felder und Bedingungen für eigene Texte</summary>
+    <p>Felder stehen in doppelten Klammern und werden je Inserat ersetzt:</p>
+    <p class="link">{% raw %}{{ anrede }} · {{ zum_fahrzeug }} · {{ ihr_fahrzeug }} · {{ marke }} · {{ modell }} · {{ ez_jahr }} · {{ km_text }} · {{ preis | euro }} · {{ erstangebot | euro }} · {{ preisbasis }} · {{ pruefpunkte }} · {{ unterlagen }} · {{ ausstattung }} · {{ ort_kurz }} · {{ firma }} · {{ ansprechpartner }} · {{ telefon }} · {{ firmen_ort }}{% endraw %}</p>
+    <p>Manche Angaben fehlen im Inserat. Text, der nur mit der Angabe Sinn ergibt, gehört in eine Bedingung:</p>
+    <p class="link">{% raw %}{% if mit_angebot %}Ich biete Ihnen {{ erstangebot | euro }} an.{% else %}Schreiben Sie mir bitte noch den Kilometerstand.{% endif %}{% endraw %}</p>
+    <p>In der Nachfass-Nachricht gibt es zusätzlich:</p>
+    <p class="link">{% raw %}{{ kontaktiert_datum }} · {{ preis_gesenkt }} · {{ angebot | euro }} · {{ fall }}{% endraw %}</p>
+    <p class="leise">Nennen Sie sich weiterhin als gewerblicher Ankäufer und lassen Sie Angebote unverbindlich, bis das Fahrzeug besichtigt ist.</p>
+  </details>
+  {% endif %}
+  {% endfor %}
+  <div class="leiste"><p id="meldung" class="fehler" role="alert"></p><button class="knopf primaer" type="submit" disabled>Änderungen speichern</button></div>
+  </form>
+</main>
+<script>
+(function(){
+  var TOKEN = {{ token|tojson }}, form = document.getElementById('formular'), knopf = form.querySelector('[type=submit]'), meldung = document.getElementById('meldung');
+  var felder = [].slice.call(document.querySelectorAll('[data-feld]')), fertig = false;
+  function eingabe(f){ return document.getElementById('f-' + f.dataset.feld); }
+  function wert(f){
+    var e = eingabe(f), t = f.dataset.typ;
+    if(t === 'ja') return e.checked;
+    if(t === 'ganz' || t === 'zahl' || t === 'prozent') return e.value.trim() === '' || isNaN(e.valueAsNumber) ? '' : e.valueAsNumber;
+    if(t === 'liste' || t === 'telefone') return e.value.split('\n').map(function(z){ return z.trim(); }).filter(Boolean);
+    return e.value;
+  }
+  function geaendert(){ return felder.filter(function(f){ return JSON.stringify(wert(f)) !== f.anfang; }); }
+  function api(url, d){
+    return fetch(url, {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json','X-Scout-Token':TOKEN}, body:JSON.stringify(d)}).then(function(r){
+      if(r.status === 401){ fertig = true; location.href = '/login?weiter=%2Feinstellungen'; throw new Error('Bitte anmelden'); }
+      return r.json().catch(function(){ return {}; }).then(function(x){
+        if(!r.ok){ var e = new Error(x.fehler || ('Fehler ' + r.status)); e.felder = x.felder || {}; throw e; }
+        return x;
+      });
+    });
+  }
+  function zeigeFehler(e){
+    var erster = null;
+    meldung.textContent = (e.felder && e.felder['']) || e.message;
+    felder.forEach(function(f){
+      var t = (e.felder || {})[f.dataset.feld] || '';
+      f.querySelector('.fehler').textContent = t; eingabe(f).setAttribute('aria-invalid', t ? 'true' : 'false');
+      if(t && !erster) erster = f;
+    });
+    if(erster){ erster.scrollIntoView({block:'center'}); eingabe(erster).focus({preventScroll:true}); }
+  }
+  function speichern(werte){
+    knopf.disabled = true; meldung.textContent = '';
+    api('/api/einstellungen', {werte: werte}).then(function(){ fertig = true; location.href = '/einstellungen?gespeichert=1'; }, function(e){ knopf.disabled = !geaendert().length; zeigeFehler(e); });
+  }
+  felder.forEach(function(f){
+    f.anfang = JSON.stringify(wert(f));
+    var g = f.querySelector('[data-grundwert]'), v = f.querySelector('[data-vorschau]');
+    if(g) g.onclick = function(){
+      var andere = geaendert().filter(function(x){ return x !== f; }).length;
+      if(!confirm('Grundwert wiederherstellen?' + (andere ? ' Andere ungespeicherte Änderungen auf dieser Seite gehen dabei verloren.' : ''))) return;
+      var d = {}; d[f.dataset.feld] = null; speichern(d);
+    };
+    if(v) v.onclick = function(){
+      var box = f.querySelector('.vorschau'), fehler = f.querySelector('.fehler'); fehler.textContent = ''; box.hidden = true;
+      api('/api/einstellungen/vorschau', {schluessel: f.dataset.feld, text: eingabe(f).value}).then(function(x){ box.textContent = x.vorschau; box.hidden = false; },
+        function(e){ fehler.textContent = e.message; });
+    };
+  });
+  form.oninput = function(){ knopf.disabled = !geaendert().length; };
+  form.onsubmit = function(e){
+    e.preventDefault(); var d = {}; geaendert().forEach(function(f){ d[f.dataset.feld] = wert(f); });
+    if(Object.keys(d).length) speichern(d);
+  };
+  window.onbeforeunload = function(e){ if(!fertig && geaendert().length){ e.preventDefault(); return ''; } };
+})();
+</script>
+</body>
+</html>

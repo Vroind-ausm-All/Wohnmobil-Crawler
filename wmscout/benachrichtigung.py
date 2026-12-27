@@ -25,7 +25,7 @@ def sende_mail(cfg: dict, zeilen: list[dict], ergebnis: dict, seit: str | None =
     """``seit`` (Start des Suchlaufs): deutliche Preissenkungen ab diesem Zeitpunkt werden mitgemeldet (P4-03; abschaltbar mit
     ``email.preissenkungen_melden: false``) und lösen die Mail auch ohne neue Treffer aus."""
     m = cfg["email"]
-    if not m.get("aktiv"):
+    if not m.get("aktiv") or not m.get("empfaenger"):               # leerer Empfänger: vom Inhaber abgeschaltet (P8b-05)
         return
     treffer = [z for z in zeilen if z["bereit"] and (z["neu"] or not m.get("nur_bei_neuen_treffern"))]
     gesenkt = gesenkt_seit(zeilen, seit) if m.get("preissenkungen_melden", True) else []

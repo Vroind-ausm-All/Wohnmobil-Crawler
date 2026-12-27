@@ -149,7 +149,9 @@ plausible **Spanne**, die erkannten **Wertfaktoren** und einen **Fair-Check** (E
 Prozent vom privaten Marktwert). Ohne Erstzulassung gibt es bewusst keine Ampel und keinen Betrag – das
 Anschreiben fragt dann nach EZ/km.
 
-Alle Beträge, Neupreise, Restwert-Tabelle, Markenklassen und Wertfaktoren stehen in `config.yaml`.
+Alle Beträge, Neupreise, Restwert-Tabelle, Markenklassen und Wertfaktoren stehen in `config.yaml`. Marge, Kosten, Ampel, Filter,
+Firmendaten, Anschreiben und Benachrichtigungen ändert der Inhaber auch in der App unter **„Einstellungen“** – sofort wirksam, ohne Neustart.
+Diese Werte gehen `config.yaml` vor, auch auf der Kommandozeile; „Grundwert wiederherstellen“ hebt sie auf (ADR-077).
 Das Referenzmodell ist ein Startwert; mit jedem Lauf wächst die Datenbank und die echten Angebote
 übernehmen. Die ersten Tage am besten mit `rechne --marktwert` (z. B. Wert aus mobile.de/DAT) gegenprüfen.
 Die steuerliche Vereinfachung (§25a) bitte einmal mit dem Steuerberater abgleichen.

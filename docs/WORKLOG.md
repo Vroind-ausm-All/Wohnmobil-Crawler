@@ -6,6 +6,21 @@ Wert „–“.
 
 ---
 
+## P8b-05 – Einstellungen in der Oberfläche (27.12.2026) · Status: REVIEW
+
+- **Auftrag:** Betreiber: „Arbeite das nächste Arbeitspaket p8b komplett aus“. Zweig vom Integrationszweig (nach PR #74).
+- **Umsetzung:** Seite `/einstellungen` (nur Inhaber) für Firmendaten, Anschreiben, Filter, Bewertung, Kosten, Benachrichtigungen;
+  `wmscout/firmeneinstellungen.py`, Tabelle `einstellungen` (Schema v26, Sicherung vorher), eigene Anschreiben mit Vorschau und Positivliste,
+  Wirkung sofort in App, Portal und Kommandozeile, ein Audit-Eintrag je Einstellung ohne Wert. ADR-077.
+- **QA (qa-security-reviewer):** Freigabe mit Auflagen. Behoben: B1 (kritisch) Mandanten hätten Mailadresse und Telefonnummern der Hauptfirma
+  gesehen; B2 der Postfach-Import bewertete ohne die Einstellungen; B3 eigene Texte konnten einen gesperrten Betrag nennen, „None“ schreiben oder
+  ein nie genanntes Angebot behaupten; B4 nicht darstellbare Zeichen legten die Liste lahm; B5 Länge des fertigen Texts unbegrenzt; B6 Wert im
+  Protokoll; B7 Widerspruch nach Änderung der Datei; B8 unverständliche Meldungen. Kein zweiter QA-Durchgang.
+- **Verhaltensänderung:** Mandanten erben Ansprechpartner, Telefon, Ort und Postleitzahl der Hauptfirma nicht mehr; sie müssen eigene eintragen.
+- **Nicht geprüft:** echter Mail- und WhatsApp-Versand, Portal und App unter gleichzeitiger Last, Windows (CI).
+
+---
+
 ## P8b-04 – Passwort vergessen (27.12.2026) · Status: REVIEW
 
 - **Auftrag:** Betreiber: „Ja, starte mit P8b-04“. Zweig vom Integrationszweig; P8b-03 (PR #73) nach dessen Merge eingearbeitet.

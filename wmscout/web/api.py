@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import copy
 import json
 import logging
 import mimetypes
@@ -80,6 +81,8 @@ from ..eingang import TextEingang, ergebnis_der, import_ordner, relativ_zum_proj
 from ..eingang.text import ANBIETER, MAX_PREIS, MAX_TEXT, MAX_URL, widerspricht_marke
 from ..eingang.email import mail_ordner
 from ..eingang.dateien import MAX_UPLOAD_JSON, entpacke, lese_datei
+from ..bewertung.anschreiben import pruefe_vorlage
+from ..firmeneinstellungen import FELDER, VORLAGEN, EinstellungsFehler, Firmeneinstellungen
 from ..importer import Importer
 from ..team import BESICHTIGUNG_STATUS, EINLADUNG_TAGE, LEERLAUF_STUNDEN, ROLLEN, TeamSpeicher, ZugangVorhanden
 
@@ -151,6 +154,7 @@ class Kontext:
 
     def __init__(self, cfg: dict, db: Datenbank, basis: Path, token: str, suchlauf, foto_ordner: Path):
         self.cfg, self.db, self.basis, self.token, self.suchlauf = cfg, db, basis, token, suchlauf
+        self.firma = Firmeneinstellungen(cfg, db, basis)    # zuerst: überlagert cfg mit den Einstellungen aus der Oberfläche (P8b-05)
         app = cfg.get("app") or {}
         self.team = TeamSpeicher(db, foto_ordner, float(app.get("sitzung_leerlauf_stunden", LEERLAUF_STUNDEN) or 0))
         self.live = Ereignisse(int(app.get("live_max_je_nutzer", 4)), int(app.get("live_max_gesamt", 40)))
@@ -193,6 +197,17 @@ class Kontext:
 
     def veraendert(self):
         self._zeilen = None
+
+    def cfg_kopie(self) -> dict:
+        with self.sperre:
+            return copy.deepcopy(self.cfg)
+
+    def einstellungen_geaendert(self):
+        """Nach dem Speichern (P8b-05): was beim Start aus der Konfiguration abgeleitet wurde, neu ableiten."""
+        self.reservierung_tage = reservierung_tage(self.cfg)
+        self.whatsapp.cfg = self.cfg.get("whatsapp") or {}
+        self._abdeckung = None
+        self.veraendert()
 
     def abdeckung(self, tage: int) -> dict:
         """Messung (P4-05) bis zu 5 Minuten zwischenspeichern, solange sich der Bestand nicht ändert: sie bewertet alle Inserate des Zeitraums
@@ -370,6 +385,7 @@ class Anfrage:
         self.puffer: tuple | None = None   # Antwort erst nach dem Audit-Eintrag senden (bearbeite)
         self.puffern = False
         self.audit_name: str | None = None
+        self.audit_mehr: list[str] = []                # geänderte Einstellungen: je Schlüssel ein weiterer Eintrag (P8b-05)
         self.audit_objekt: str | None = None           # Objekt aus dem Inhalt, wenn der Pfad keins nennt (z. B. /api/notiz, P6-03b)
 
     # ----- Antworten
@@ -557,6 +573,14 @@ class Anfrage:
             return self.html(k.env.get_template("einladung.html").render(firma=k.cfg["anschreiben"]["firma"]))
         if p == "/passwort":                               # P8b-04: ohne Token Link anfordern, mit Token (#-Teil) neues Passwort setzen
             return self.html(k.env.get_template("passwort.html").render(firma=k.cfg["anschreiben"]["firma"]))
+        if p in ("/einstellungen", "/api/einstellungen"):  # P8b-05: nur der Inhaber
+            self.nur_inhaber()
+            gruppen = k.firma.uebersicht()
+            if p == "/einstellungen":
+                return self.html(k.env.get_template("einstellungen.html").render(
+                    firma=k.cfg["anschreiben"]["firma"], token=k.token, gruppen=gruppen, gespeichert="gespeichert" in self.query,
+                    mail_aktiv=bool((k.cfg.get("email") or {}).get("aktiv")), whatsapp_aktiv=k.whatsapp.bereit))
+            return self.json(200, {"gruppen": gruppen})
         if p in ("/zugaenge", "/api/zugaenge"):            # F4: Zugänge einladen, Händlerzugänge der Plattformen – nur der Inhaber
             self.nur_inhaber()
             if p == "/zugaenge":
@@ -1179,6 +1203,21 @@ class Anfrage:
         return {"adresse": adresse, "neu": neu}
 
     # ----- Händlerportal (Phase C)
+    def einstellungen_speichern(self, werte) -> dict:
+        k = self.k
+        if not isinstance(werte, dict) or not werte:
+            raise Antwort(400, "Keine Änderung angegeben")
+        try:
+            geaendert = k.firma.speichere(werte, self.nutzer.get("id"))
+        except EinstellungsFehler as e:
+            raise Antwort(400, str(e), {"felder": e.felder}) from e
+        k.einstellungen_geaendert()
+        self.audit_mehr = geaendert                        # je Einstellung ein eigener Eintrag, ohne Werte
+        if geaendert:
+            log.info("Einstellungen geändert durch %s: %s", self.nutzer.get("name"), ", ".join(geaendert))
+            k.live.melde("suchlauf")                       # offene Seiten laden Liste und Bewertung neu
+        return {"ok": True, "geaendert": geaendert}
+
     def nur_inhaber(self):
         if self.nutzer.get("rolle") != "inhaber":
             raise Antwort(403, "Nur für den Inhaber", grund="recht")
@@ -1662,6 +1701,18 @@ class Anfrage:
         if p == "/api/nutzer/einladen":                    # F4: Zugang anlegen bzw. erneut einladen – Link zum Weitergeben
             self.nur_inhaber()
             return self.json(200, self.nutzer_einladen(daten))
+        if p == "/api/einstellungen":                                      # P8b-05: {werte: {schluessel: wert | null = Grundwert}}
+            self.nur_inhaber()
+            return self.json(200, self.einstellungen_speichern(daten.get("werte")))
+        if p == "/api/einstellungen/vorschau":
+            self.nur_inhaber()
+            s, vorlage = daten.get("schluessel"), daten.get("text")
+            if s not in ("anschreiben.vorlage_text", "nachfassen.vorlage_text") or not isinstance(vorlage, str):
+                raise Antwort(400, "Text fehlt")
+            try:
+                return self.json(200, {"vorschau": pruefe_vorlage(k.cfg, k.basis, FELDER[s].pruefe(vorlage), VORLAGEN[s])})
+            except ValueError as e:
+                raise Antwort(400, str(e)) from e
         if m := re.fullmatch(r"/api/nutzer/(\d{1,15})/email", p):          # P8b-04: Adresse für „Passwort vergessen“; leer = entfernen
             self.nur_inhaber()
             email = str(daten.get("email") or "").strip() or None
@@ -2419,6 +2470,8 @@ def _protokolliere(a: Anfrage, k: Kontext, methode: str):
         if team:
             k.audit.schreibe(a.nutzer if a.nutzer and a.nutzer.get("id") else None, a.client_ip(), methode, a.pfad, a.status,
                              art[0], art[1] or a.audit_objekt, a.audit_name)
+            for schluessel in a.audit_mehr:
+                k.audit.schreibe(a.nutzer, a.client_ip(), methode, a.pfad, a.status, "einstellung", schluessel)
     except Exception:  # noqa: BLE001
         log.exception("Audit-Eintrag fehlgeschlagen: %s %s", methode, a.pfad)
 

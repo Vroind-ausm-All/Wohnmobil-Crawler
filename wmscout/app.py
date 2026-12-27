@@ -44,6 +44,7 @@ class Suchlauf:
         self.cfg, self.db_pfad, self.basis = cfg, db_pfad, basis
         self.thread: threading.Thread | None = None
         self.letzter_start: str | None = None
+        self.cfg_kopie = lambda: self.cfg    # Momentaufnahme je Lauf: Änderungen in der Oberfläche gelten ab dem nächsten (P8b-05)
         self.bei_ende: list = []           # Rückrufe mit den bewerteten Zeilen (Cache leeren, WhatsApp …)
         self.stand = {"laeuft": False, "meldung": "", "fehler": None, "ende": None, "neue_treffer": 0, "preissenkungen": 0,
                       "nachfassen": 0, "naechste_auto": None}
@@ -85,16 +86,16 @@ class Suchlauf:
 
     def _lauf(self, sperre: Laufsperre | None = None, ausloeser: str = "manuell"):
         try:
-            db = self.oeffne_datenbank()
-            importer = Importer(self.cfg, db)
+            cfg, db = self.cfg_kopie(), self.oeffne_datenbank()
+            importer = Importer(cfg, db)
             importer.ausloeser, importer.intervall_beachten = ausloeser, ausloeser == "auto"
-            stat = importer.lauf(self.cfg["suchen"])
-            datenrechte.frist_anwenden(db, self.cfg, self.basis, (self.basis / self.db_pfad).parent / "fotos")
+            stat = importer.lauf(cfg["suchen"])
+            datenrechte.frist_anwenden(db, cfg, self.basis, (self.basis / self.db_pfad).parent / "fotos")
             # wie „python scout.py lauf“: Report/CSV/Anschreiben-Dateien aktualisieren, ggf. Mail
-            zeilen = bewerte_alle(self.cfg, db, self.basis, lauf_start=self.letzter_start)
+            zeilen = bewerte_alle(cfg, db, self.basis, lauf_start=self.letzter_start)
             bewertungsverlauf.merken(db, zeilen)                   # Verlauf von Bewertung und Deal-Score (P5-07)
-            sende_mail(self.cfg, zeilen, schreibe_ausgaben(self.cfg, zeilen, self.basis, fehler=stat["fehler"],
-                                                team=lade_team_sicht(db, reservierung_tage(self.cfg))), seit=self.letzter_start)
+            sende_mail(cfg, zeilen, schreibe_ausgaben(cfg, zeilen, self.basis, fehler=stat["fehler"],
+                                                team=lade_team_sicht(db, reservierung_tage(cfg))), seit=self.letzter_start)
             for rueckruf in self.bei_ende:
                 try:
                     rueckruf(zeilen)
@@ -103,7 +104,7 @@ class Suchlauf:
             neue = sum(1 for z in zeilen if z["neu"] and z["bereit"])
             gesenkt = len(gesenkt_seit(zeilen, self.letzter_start))        # deutliche Preissenkungen in diesem Lauf (P4-03)
             uebersprungen = "".join(f" · übersprungen: {u['quelle']} ({u['grund']})" for u in stat.get("uebersprungen", []))
-            quellen = {e.get("quelle", "kleinanzeigen") for e in self.cfg["suchen"]}
+            quellen = {e.get("quelle", "kleinanzeigen") for e in cfg["suchen"]}
             alle_uebersprungen = bool(quellen) and quellen <= {u["quelle"] for u in stat.get("uebersprungen", [])}
             nur_abgeschaltet = alle_uebersprungen and all(u["grund"] in ("deaktiviert", "nicht freigegeben")
                                                         for u in stat.get("uebersprungen", []))
@@ -237,6 +238,7 @@ def _kontext(cfg: dict, db: Datenbank, basis: Path) -> tuple[Kontext, Suchlauf]:
     k = None
     try:
         k = Kontext(cfg, db, basis, secrets.token_urlsafe(18), suchlauf, db_pfad.parent / "fotos")
+        suchlauf.cfg_kopie = k.cfg_kopie
         suchlauf.bei_ende.append(lambda zeilen: (k.veraendert(), k.whatsapp.neue_treffer(zeilen), k.live.melde("suchlauf")))
         datenrechte.frist_anwenden(db, cfg, basis, db_pfad.parent / "fotos")      # auch ohne Suchlauf/Import (P1-14a)
     except BaseException:                                    # Mandanten werden zur Laufzeit geöffnet: nichts liegen lassen (P8b-02)
