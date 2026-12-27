@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="/static/icon-192.png">
+<title>Betreiber-Verwaltung – Anmelden</title>
+<link rel="stylesheet" href="/static/mobil.css">
+<style>main{max-width:380px;padding-top:40px} body{padding-bottom:16px}</style>
+</head>
+<body>
+<main>
+<h1>Betreiber-Verwaltung</h1>
+<form id="f">
+  <label>Name<input name="name" autocomplete="username" maxlength="60" required autofocus></label>
+  <label>Passwort<input name="passwort" type="password" autocomplete="current-password" maxlength="200" required></label>
+  <p id="fehler" class="fehler" role="alert"></p>
+  <button class="knopf primaer voll" type="submit">Anmelden</button>
+</form>
+<p class="leise">Zugänge legen Sie auf dem Server an: <code>python scout.py betrieb zugang NAME</code></p>
+</main>
+<script>
+(function(){
+  var f = document.getElementById('f'), fehler = document.getElementById('fehler');
+  f.onsubmit = function(e){
+    e.preventDefault(); fehler.textContent = '';
+    var knopf = f.querySelector('button'); knopf.disabled = true;
+    fetch('/api/anmelden', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({name:f.name.value, passwort:f.passwort.value})})
+      .then(function(r){ return r.json().then(function(d){ if(!r.ok) throw new Error(d.fehler); location.href = '/betrieb'; }); })
+      .catch(function(err){ knopf.disabled = false; fehler.textContent = err.message; });
+  };
+})();
+</script>
+</body>
+</html>

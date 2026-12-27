@@ -24,7 +24,7 @@ from jinja2 import TemplateError
 from . import kontomail, mandanten
 from .datenbank import Datenbank, wal_aktiv
 from .mandanten import MandantenFehler
-from .plattform import AKTIV, ANLAGE, RESERVIERT, WARTET, Plattform
+from .plattform import AKTIV, ANLAGE, KOMMANDOZEILE, RESERVIERT, WARTET, Plattform
 from .sicherung import sicherung_ordner
 from .team import TeamSpeicher, hash_passwort, pruefe_passwort
 
@@ -262,7 +262,7 @@ class Registrierungen:
         log.info("Registrierung %d: E-Mail-Adresse bestätigt", r["id"])
         if not self.p["freigabe_noetig"]:
             try:
-                self.freigeben(r["id"])
+                self.freigeben(r["id"], wer="automatisch")
                 return True
             except Exception as e:  # noqa: BLE001 – bestätigt ist bestätigt; der Betreiber holt die Freischaltung nach
                 log.error("Registrierung %d nicht automatisch freigeschaltet: %s", r["id"], e)
@@ -306,7 +306,7 @@ class Registrierungen:
         grund = kennung_aus(r["firma"])
         return next(k for k in (grund, *(f"{grund}-{n}" for n in range(2, 10_000))) if frei(k))
 
-    def freigeben(self, nr: int, kennung: str | None = None) -> dict:
+    def freigeben(self, nr: int, kennung: str | None = None, wer: str = KOMMANDOZEILE) -> dict:
         """Mandant anlegen, Inhaber mit dem gewählten Passwort eintragen, Zustimmungen übernehmen, freischalten. Jeder Schritt lässt sich nach
         einem Abbruch wiederholen; bedient wird der Mandant erst nach dem letzten."""
         domain = self.p["kunden_domain"]
@@ -341,6 +341,7 @@ class Registrierungen:
                             [(kennung, dok, fassung, r["name"], r["erstellt"])
                              for dok, fassung in (("agb", r["agb"]), ("av", r["av"]), ("unternehmer", r["agb"]))])
             con.execute("UPDATE kunden SET status=?, geaendert=? WHERE kennung=?", (AKTIV, z, kennung))
+            self.plattform.protokolliere(con, wer, "freigeschaltet", f"Nr. {nr} → {kennung}")
         log.info("Registrierung %d freigeschaltet: Mandant „%s“", nr, kennung)
         mail = False
         try:
@@ -351,7 +352,7 @@ class Registrierungen:
             log.error("Registrierung %d: Mail zur Freischaltung nicht eingereiht (%s)", nr, type(e).__name__)
         return {"kennung": kennung, "adresse": adresse, "mail": mail}
 
-    def ablehnen(self, nr: int) -> None:
+    def ablehnen(self, nr: int, wer: str = KOMMANDOZEILE) -> None:
         """Antrag mit allen Angaben löschen. Es geht keine Mail hinaus."""
         with self.plattform.db(schreiben=True) as con:
             r = con.execute("SELECT status, kennung FROM registrierungen WHERE id=?", (nr,)).fetchone()
@@ -360,4 +361,5 @@ class Registrierungen:
             if r["kennung"] and con.execute("SELECT 1 FROM kunden WHERE kennung=?", (r["kennung"],)).fetchone():
                 raise MandantenFehler(f"Registrierung {nr}: Freischaltung wurde begonnen (Mandant „{r['kennung']}“) – erst abschließen")
             con.execute("DELETE FROM registrierungen WHERE id=?", (nr,))
+            self.plattform.protokolliere(con, wer, "abgelehnt", f"Nr. {nr}")
         log.info("Registrierung %d abgelehnt und gelöscht", nr)

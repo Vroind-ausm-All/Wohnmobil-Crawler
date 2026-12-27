@@ -37,6 +37,8 @@ from .. import datenrechte
 from .. import verkauf as vk
 from ..datenbank import Datenbank
 from ..firmeneinstellungen import Firmeneinstellungen
+from ..mandanten import MandantenFehler
+from ..plattform import GESPERRT, Plattform
 from ..verkauf import Eingabefehler, VerkaufSpeicher
 from .api import MAX_FOTO, STATIC, _bild_bytes, Antwort
 from .sicherheit import SICHERHEITS_KOPF
@@ -172,7 +174,24 @@ class PortalKontext:
         self.ip_sendungen = Bremse(self.p["sendungen_je_ip_minute"], 60)
         self.alle_fotos = Bremse(self.p["fotos_je_stunde"], 3600)
         self.sperre = threading.Lock()
+        self._gesperrt = False                                                 # letzter bekannter Stand
         self.env = Environment(loader=FileSystemLoader(str(basis / "vorlagen")), autoescape=True)
+
+    def gesperrt(self) -> bool:
+        """Mandant vom Betreiber gesperrt (P8b-07): keine neuen Anfragen; Status und Löschen bleiben den Verkäufern erhalten."""
+        if not (kennung := (self.cfg.get("mandant") or {}).get("kennung")):
+            return False
+        p = Plattform(self.cfg, self.basis)
+        try:
+            if p.pfad.exists():
+                self._gesperrt = p.status(kennung) == GESPERRT
+        except MandantenFehler as e:
+            log.warning("Portal: Status des Mandanten nicht lesbar, letzter Stand gilt (%s)", e)
+        return self._gesperrt
+
+    def nur_offen(self):
+        if self.gesperrt():
+            raise Antwort(503, "Zurzeit nehmen wir keine neuen Anfragen an")
 
     def herkuenfte(self, port: int) -> set[str]:
         h = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
@@ -256,6 +275,8 @@ class PortalAnfrage:
             raise Antwort(429, "Zu viele Abrufe – bitte kurz warten")
         if p == "/":
             return self.senden(303, b"", "text/plain", {"Location": "/verkaufen"})
+        if p == "/verkaufen" and k.gesperrt():
+            return self.html(k.seite("portal_geschlossen.html"))
         if p == "/verkaufen":
             return self.html(k.seite("verkaufen.html", portal=True, token="", arten=vk.ARTEN, maengel=vk.MAENGEL, kanaele={},
                                      formular=k.formular.erstelle("formular", int(k.uhr()), 24 * 3600), ich=None, team=False))
@@ -326,6 +347,7 @@ class PortalAnfrage:
         # erst gültige Anfragen zählen: Tippfehler sperren niemanden aus, gespeichert wird nur Gültiges
         if not k.ip_anfragen.erlaubt(self.client_ip()) or not k.alle_anfragen.erlaubt("alle"):
             raise Antwort(429, "Zu viele Anfragen in kurzer Zeit – bitte später erneut versuchen oder anrufen")
+        k.nur_offen()                                   # nach dem Lesen des Inhalts, also mit dem Stand von jetzt
         version = str((k.cfg.get("verkaeuferportal") or {}).get("einwilligung_version") or "unbekannt")
         with k.sperre:
             neu = k.verkauf.anlegen(a, None, version)
@@ -346,6 +368,7 @@ class PortalAnfrage:
         return int(wert)
 
     def foto(self, aid: int, daten: dict) -> dict:
+        self.k.nur_offen()
         bild = _bild_bytes(str(daten.get("bild") or ""))
         with self.k.sperre:
             r = self.k.db.con.execute("SELECT status FROM verkaufsanfragen WHERE id=?", (aid,)).fetchone()

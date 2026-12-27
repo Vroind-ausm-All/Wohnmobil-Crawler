@@ -372,6 +372,11 @@ def _bild_bytes(daten_url: str) -> bytes:
         raise Antwort(400, "Bild ist nicht lesbar") from e
 
 
+# Gesperrter Mandant (P8b-07): nur lesen. Erlaubt bleiben An- und Abmelden, das eigene Passwort, reine Vorschauen – und Löschpflichten nach DSGVO
+_TROTZ_SPERRE = re.compile(r"/api/(?:login|logout|passwort/(?:vergessen|neu)|einladung/pruefen|suche/vorschau|einstellungen/vorschau"
+                           r"|datenschutz/ausfuehren|verkaufsanfrage/[0-9]+/widerruf)")
+
+
 # ---------------------------------------------------------------- Router
 class Anfrage:
     def __init__(self, handler, k: Kontext):
@@ -430,6 +435,16 @@ class Anfrage:
         """Vor allem anderen (auch vor dem Lesen des Inhalts): nur freigegebene Hostnamen."""
         if (self.h.headers.get("Host") or "").strip().lower() not in self.k.erlaubte_hosts(self.h.server.server_address[1]):
             raise Antwort(403, "Dieser Hostname ist nicht freigegeben (config.yaml → app → oeffentliche_url)", grund="zugriff")
+
+    @property
+    def gesperrt(self) -> bool:
+        """Frisch aus dem Kundenverzeichnis: Eine Sperre gilt auch für Anfragen, deren Inhalt noch unterwegs war."""
+        return self.k.suchlauf.gesperrt()
+
+    def pruefe_sperre(self):
+        if self.gesperrt and not _TROTZ_SPERRE.fullmatch(self.pfad):
+            raise Antwort(403, "Ihr Zugang ist zurzeit gesperrt: Lesen ist möglich, Änderungen nicht. Bitte wenden Sie sich an den Anbieter.",
+                          grund="gesperrt")
 
     def ist_lokal(self) -> bool:
         """Wirklich dieser Rechner: Host-Kopf UND Absender Loopback UND keine Proxy-Kopfzeilen – ein Reverse-Proxy mit
@@ -601,7 +616,8 @@ class Anfrage:
         if p == "/":
             zeilen = k.zeilen()
             team = self.team_uebersicht() if self.team_aktiv else None
-            html, _ = render_html(k.cfg, zeilen, k.basis, fehler=k.suchlauf.stand["fehler"], app={"token": k.token, "einrichtung": self.einrichtung_offen()},
+            html, _ = render_html(k.cfg, zeilen, k.basis, fehler=k.suchlauf.stand["fehler"],
+                                  app={"token": k.token, "einrichtung": self.einrichtung_offen(), "gesperrt": self.gesperrt},
                                   team=team,
                                   anfragen=self.offene_anfragen())
             return self.html(html)
@@ -609,7 +625,7 @@ class Anfrage:
             return self.html(k.env.get_template("mobil.html").render(firma=k.cfg["anschreiben"]["firma"]))
         if p == "/api/ich":
             return self.json(200, {"nutzer": self.ich_mit_kuerzel(), "csrf": k.token, "team": k.team.hat_nutzer(),
-                                   "einrichtung": bool(self.einrichtung_offen()),
+                                   "einrichtung": bool(self.einrichtung_offen()), "gesperrt": self.gesperrt,
                                    "rollen": ROLLEN, "status": STATUS, "besichtigung_status": BESICHTIGUNG_STATUS,
                                    "firma": {x: k.cfg["anschreiben"].get(x) for x in
                                              ("firma", "ansprechpartner", "telefon", "ort")},
@@ -1004,6 +1020,7 @@ class Anfrage:
             raise Antwort(410, "Einladung ungültig, abgelaufen oder schon eingelöst – bitte eine neue anfordern")
         neu = hash_passwort(passwort)                                   # teuer – bewusst ohne Sperre
         with k.sperre:
+            self.pruefe_sperre()
             e = k.team.einladung_einloesen(token, neu)
             if not e:
                 raise Antwort(410, "Einladung ungültig, abgelaufen oder schon eingelöst – bitte eine neue anfordern")
@@ -1074,6 +1091,7 @@ class Anfrage:
         k = self.k
         with k.sperre:
             self.pruefe_zugriff(aendernd=True)
+            self.pruefe_sperre()
             self.nur_inhaber()
             try:
                 vorbereitet = k.zugaenge.test_vorbereiten(plattform)
@@ -1217,7 +1235,7 @@ class Anfrage:
         return modus == "navigate" if modus else (self.h.headers.get("Accept") or "").startswith("text/html")
 
     def einrichtung_offen(self) -> str | None:
-        return assistent.offen(self.k.cfg, self.k.db.con) if self.nutzer.get("rolle") == "inhaber" else None
+        return assistent.offen(self.k.cfg, self.k.db.con) if self.nutzer.get("rolle") == "inhaber" and not self.gesperrt else None
 
     def einrichtung_seite(self) -> str:
         k, wunsch = self.k, (self.query.get("schritt") or [""])[0]
@@ -2563,6 +2581,8 @@ def _bearbeite(a: Anfrage, handler, k: Kontext, methode: str):
         with k.sperre:
             try:
                 a.pruefe_zugriff(aendernd=methode == "POST" and a.pfad != "/api/login")
+                if methode == "POST":
+                    a.pruefe_sperre()
                 a.get() if methode == "GET" else a.post(daten)
             except BaseException:
                 # innerhalb der Sperre: auf der gemeinsamen Verbindung bleibt nach einem Fehler nie eine Transaktion offen

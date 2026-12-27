@@ -205,6 +205,7 @@ textarea{width:100%;font:14px/1.55 system-ui,sans-serif;padding:10px;border-radi
     {% endif %}
   </header>
 
+  {% if app and app.gesperrt %}<p class="kasten" id="gesperrt" role="status"><b>Ihr Zugang ist zurzeit gesperrt.</b> Lesen ist möglich, Änderungen und neue Inserate nicht. Bitte wenden Sie sich an den Anbieter.</p>{% endif %}
   {% if app and app.einrichtung %}<p class="kasten" id="einrichtung-offen">Die Einrichtung ist noch nicht abgeschlossen. <a href="/einrichtung">Einrichtung fortsetzen</a></p>{% endif %}
   {% if app %}
   <nav class="hauptnav" aria-label="Hauptmenü">

@@ -6,6 +6,23 @@ Wert „–“.
 
 ---
 
+## P8b-07 – Betreiber-Verwaltung (27.12.2026) · Status: REVIEW
+
+- **Auftrag:** Betreiber: „Ja, starte mit P8b-07“. Zweig vom Integrationszweig (nach PR #76).
+- **Umsetzung:** eigener Dienst `scout.py betrieb` (127.0.0.1:8785, sonst nur Tailscale) mit eigenen Zugängen; Kundenliste mit Status und Anzahlen,
+  Registrierungen freischalten und ablehnen, Kunden sperren („nur lesen“) und entsperren, Protokoll jeder Aktion; dieselben Befehle auf der
+  Kommandozeile. `plattform.sqlite` v3 (additiv: `betreiber`, `protokoll`, Sicherung vor der Migration). Die Sperre gilt auch für Auto-Suche,
+  Mail-Import und Ankaufsportal. ADR-079.
+- **QA (qa-security-reviewer):** Freigabe mit Auflagen, nichts Kritisches oder Hohes. Behoben: M1 schon begonnene Anfragen schrieben nach der
+  Sperre noch; M2 nach einem Neustart mit gestörtem Verzeichnis war die Sperre offen; M3 Portalsperre jetzt über HTTP getestet; M4 Hinweis statt
+  Formular im gesperrten Portal; N2 eingelöste Einladung zählt als Anmeldung; N3 keine Serverpfade in Meldungen; N4 Sperre nicht ohne Anmeldung
+  abfragbar; N5 Bremse nach Erfolg zurückgesetzt; N7 Migration verdrängt keine Sicherungen; N8 ungültige Zeichen. Dokumentiert: N1 Auktionen
+  enden trotz Sperre; N6 alte Prozesse beachten die Sperre nicht. Kein zweiter QA-Durchgang.
+- **Nicht geprüft:** echtes Tailscale (serve, funnel), systemd-Dienst auf einem Server, Laufzeit mit vielen Kunden oder großen Fotoordnern,
+  Offline-Entwürfe der Handy-App während einer Sperre auf einem Gerät, Windows (CI).
+
+---
+
 ## P8b-06 – Einrichtungsassistent beim ersten Login (27.12.2026) · Status: REVIEW
 
 - **Auftrag:** Betreiber: „Arbeite bitte das nächste Arbeitspaket aus“. Zweig vom Integrationszweig (nach PR #75).

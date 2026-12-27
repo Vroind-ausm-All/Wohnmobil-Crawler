@@ -290,9 +290,30 @@ Befehl wiederholen; bis sie vollständig ist, wird der Mandant nicht bedient. Be
 **jede verwendete Fassung aufbewahren**, sonst lässt sich nicht belegen, wozu zugestimmt wurde. Eine erneute Zustimmung bestehender Kunden gibt
 es noch nicht (P8c-05).
 
+## 15. Betreiber-Verwaltung (P8b-07)
+
+Eigener Dienst (`scout.py betrieb`, 127.0.0.1:8785) zum Freischalten, Sperren und Überblicken der Kunden. **Nie in Caddy eintragen.**
+
+1. **Zugang anlegen** (Passwort mindestens 12 Zeichen, wird abgefragt); ohne Zugang startet der Dienst nicht:
+   `sudo -u scout .venv/bin/python scout.py betrieb zugang NAME`
+2. **Dienst:** `wohnmobil-scout-betrieb.service` kopieren und einschalten.
+3. **Von anderen Geräten nur über Tailscale**, auf eigenem Port neben der Team-App: `tailscale serve --bg --https=8443 8785`, dazu in
+   `config.local.yaml` → `betrieb` → `oeffentliche_url: https://<server>.<tailnet>.ts.net:8443`. Andere Adressen lehnt das Programm ab, ebenso
+   Anfragen über `tailscale funnel`. Jedes Gerät im Tailnet erreicht die Anmeldeseite; wer das einschränken will, nutzt die Tailscale-ACLs.
+   Über Tailscale haben alle Geräte dieselbe Absenderadresse: Fehlversuche eines Geräts können die Anmeldung für 15 Minuten für alle sperren;
+   die Befehle auf dem Server gehen weiter.
+4. **Passwort vergessen oder Zugang entziehen:** Schritt 1 wiederholen bzw. `betrieb zugang-loeschen NAME`; offene Sitzungen enden sofort.
+
+Ohne Oberfläche gehen auch `betrieb sperren KENNUNG`, `betrieb entsperren KENNUNG` und `betrieb protokoll`. Das Protokoll hält jede Aktion und
+jede Anmeldung fest und lässt sich über das Programm nicht ändern.
+
+**Update auf P8b-07:** `plattform.sqlite` wird einmalig erweitert (Sicherung in `mandanten/_sicherungen/`). Vorher App, Portal, Registrierung und
+Timer anhalten und danach gemeinsam neu starten: Ein noch laufender alter Prozess kann das erweiterte Verzeichnis nicht lesen und
+**beachtet Sperren nicht**.
+
 ## Nicht geprüft
 
 Die Vorlagen sind nicht auf einem echten Server getestet. Geprüft ist nur die Syntax der systemd-Dateien (`systemd-analyze verify`,
 ohne installiertes Programm) und was `tests/test_serverbetrieb.py` beschreibt (Inhalt der Vorlagen, Health-Check). **Nicht geprüft:**
 `caddy validate` (insbesondere die `ip_mask`-Syntax der Debian-Version), Zertifikatsbezug, `logrotate`, Tailscale (Kopfzeilen, Zusammenspiel
-mit Caddy auf Port 443), die Blöcke zur Registrierung samt On-Demand-TLS (Abschnitt 14) und die Härtungsoptionen (`ProtectSystem=strict` u. a.) im laufenden Betrieb.
+mit Caddy auf Port 443), die Blöcke zur Registrierung samt On-Demand-TLS (Abschnitt 14), `tailscale serve --https=8443` samt Funnel-Kopfzeile (Abschnitt 15) und die Härtungsoptionen (`ProtectSystem=strict` u. a.) im laufenden Betrieb.
