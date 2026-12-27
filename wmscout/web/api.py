@@ -52,6 +52,7 @@ from ..bewertung.auswertung import bewerte_alle, bewerte_anzeige, dubletten_ids
 from ..verfuegbarkeit import fahrzeug_von, offline_nach_tagen
 from ..anbieter import einstufung
 from .. import kontakte
+from .. import assistent
 from .. import suchprofile as sp
 from .. import laufprotokoll as lp
 from .. import abdeckung
@@ -573,6 +574,9 @@ class Anfrage:
             return self.html(k.env.get_template("einladung.html").render(firma=k.cfg["anschreiben"]["firma"]))
         if p == "/passwort":                               # P8b-04: ohne Token Link anfordern, mit Token (#-Teil) neues Passwort setzen
             return self.html(k.env.get_template("passwort.html").render(firma=k.cfg["anschreiben"]["firma"]))
+        if p == "/einrichtung":                            # P8b-06: Assistent beim ersten Login
+            self.nur_inhaber()
+            return self.html(self.einrichtung_seite())
         if p in ("/einstellungen", "/api/einstellungen"):  # P8b-05: nur der Inhaber
             self.nur_inhaber()
             gruppen = k.firma.uebersicht()
@@ -592,16 +596,20 @@ class Anfrage:
                                    "nutzer": [{**n, "email": emails.get(n["id"])} for n in k.team.nutzer_liste(nur_aktive=False, auch_haendler=True)]})
         if self.nutzer.get("rolle") == HAENDLER and p in ("/", "/m"):
             return self.weiterleiten("/haendler")
+        if p in ("/", "/m") and self.seite_geoeffnet() and self.einrichtung_offen() == "start":
+            return self.weiterleiten("/einrichtung?von=" + ("m" if p == "/m" else "liste"))   # nicht, wenn der Service Worker /m ablegt
         if p == "/":
             zeilen = k.zeilen()
             team = self.team_uebersicht() if self.team_aktiv else None
-            html, _ = render_html(k.cfg, zeilen, k.basis, fehler=k.suchlauf.stand["fehler"], app={"token": k.token}, team=team,
+            html, _ = render_html(k.cfg, zeilen, k.basis, fehler=k.suchlauf.stand["fehler"], app={"token": k.token, "einrichtung": self.einrichtung_offen()},
+                                  team=team,
                                   anfragen=self.offene_anfragen())
             return self.html(html)
         if p == "/m":
             return self.html(k.env.get_template("mobil.html").render(firma=k.cfg["anschreiben"]["firma"]))
         if p == "/api/ich":
             return self.json(200, {"nutzer": self.ich_mit_kuerzel(), "csrf": k.token, "team": k.team.hat_nutzer(),
+                                   "einrichtung": bool(self.einrichtung_offen()),
                                    "rollen": ROLLEN, "status": STATUS, "besichtigung_status": BESICHTIGUNG_STATUS,
                                    "firma": {x: k.cfg["anschreiben"].get(x) for x in
                                              ("firma", "ansprechpartner", "telefon", "ort")},
@@ -1202,7 +1210,41 @@ class Anfrage:
                  (self.nutzer or {}).get("name") or "Einzelplatz")
         return {"adresse": adresse, "neu": neu}
 
-    # ----- Händlerportal (Phase C)
+    # ----- Einrichtungsassistent und Einstellungen (P8b-05/-06, ADR-077, ADR-078)
+    def seite_geoeffnet(self) -> bool:
+        """Öffnet ein Mensch die Seite? Ohne HTTPS und in älteren Browsern fehlt Sec-Fetch-Mode; dann zählt, dass eine HTML-Seite verlangt wird."""
+        modus = self.h.headers.get("Sec-Fetch-Mode")
+        return modus == "navigate" if modus else (self.h.headers.get("Accept") or "").startswith("text/html")
+
+    def einrichtung_offen(self) -> str | None:
+        return assistent.offen(self.k.cfg, self.k.db.con) if self.nutzer.get("rolle") == "inhaber" else None
+
+    def einrichtung_seite(self) -> str:
+        k, wunsch = self.k, (self.query.get("schritt") or [""])[0]
+        stand = assistent.lies(k.db.con) or {"schritt": 1, "stand": "offen"}
+        schritt = int(wunsch) if wunsch in ("1", "2", "3", "4") else (1 if stand["stand"] == "fertig" else stand["schritt"])
+        eingang, nutzer = self.einrichtung_eingang(), k.team.nutzer_liste(nur_aktive=False)
+        erledigt = assistent.erledigt(k.cfg, eingang["adresse"], nutzer)
+        alle = {f["schluessel"]: f for g in k.firma.uebersicht() for f in g["felder"]}
+        return k.env.get_template("einrichtung.html").render(
+            firma=k.cfg["anschreiben"]["firma"], token=k.token, schritt=schritt, schritte=assistent.SCHRITTE, m=eingang, nutzer=nutzer, rollen=ROLLEN,
+            felder=[alle[s] for s in assistent.FELDER.get(schritt, ())], mailversand=k.kontomail.aktiv,
+            erledigt=erledigt, fehlt=[assistent.SCHRITTE[i] for i in (0, 1) if not erledigt[i]])
+
+    def einrichtung_eingang(self) -> dict:
+        """Nur Adresse und Zustand, ohne Mail-Ablage und Laufprotokoll. Fehler werden zum Hinweis: Wer hierher umgeleitet wurde, muss durchkommen."""
+        erg = {"adresse": None, "bereit": False, "postfach_aktiv": False, "anleitungen": einrichtung.ANLEITUNGEN,
+               "weiterleitung": einrichtung.WEITERLEITUNG, "datenschutz": einrichtung.HINWEIS_DATENSCHUTZ}
+        try:
+            kennung, ordner, e = self._eingang_ort()
+            suffix = postfach.suffix_lesen(ordner)
+            erg.update(adresse=postfach.adresse(e, kennung, suffix) if suffix else None, bereit=True, postfach_aktiv=e.aktiv)
+        except Antwort:
+            pass                                           # noch nicht eingerichtet
+        except (ValueError, OSError) as ex:
+            log.error("Einrichtung: Eingangsadresse nicht lesbar (%s)", type(ex).__name__)
+        return erg
+
     def einstellungen_speichern(self, werte) -> dict:
         k = self.k
         if not isinstance(werte, dict) or not werte:
@@ -1218,6 +1260,7 @@ class Anfrage:
             k.live.melde("suchlauf")                       # offene Seiten laden Liste und Bewertung neu
         return {"ok": True, "geaendert": geaendert}
 
+    # ----- Händlerportal (Phase C)
     def nur_inhaber(self):
         if self.nutzer.get("rolle") != "inhaber":
             raise Antwort(403, "Nur für den Inhaber", grund="recht")
@@ -1701,6 +1744,14 @@ class Anfrage:
         if p == "/api/nutzer/einladen":                    # F4: Zugang anlegen bzw. erneut einladen – Link zum Weitergeben
             self.nur_inhaber()
             return self.json(200, self.nutzer_einladen(daten))
+        if p == "/api/einrichtung":                        # P8b-06: {schritt: 1–4, stand: offen | spaeter | fertig}
+            self.nur_inhaber()
+            try:
+                stand = assistent.merke(k.db, daten.get("schritt"), daten.get("stand"), self.nutzer.get("id"))
+            except ValueError as e:
+                raise Antwort(400, str(e)) from e
+            self.audit_objekt = "einrichtung:" + stand["stand"]
+            return self.json(200, {"ok": True, **stand})
         if p == "/api/einstellungen":                                      # P8b-05: {werte: {schluessel: wert | null = Grundwert}}
             self.nur_inhaber()
             return self.json(200, self.einstellungen_speichern(daten.get("werte")))

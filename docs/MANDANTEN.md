@@ -24,6 +24,10 @@ eigene Nutzungszähler.
 „Einstellungen“ selbst. Das liegt in der Datenbank des Mandanten und geht `mandant.yaml` und `config.yaml` vor; „Grundwert“ hebt es auf.
 Versandkonten, Adressen, Quellen und Fristen bleiben in den Dateien beim Betreiber.
 
+**Einrichtungsassistent (P8b-06):** Fehlen einem Mandanten Firmen- oder Standortdaten, öffnet sich beim Login des Inhabers `/einrichtung`
+(Firma, Standort, Eingang, Team). Er kann Schritte überspringen oder später fortsetzen; dann erinnert ein Hinweis auf der Ankaufsliste und in
+der Handy-App. Sind die Angaben schon in `mandant.yaml` eingetragen, erscheint er nicht von selbst.
+
 **Nicht geerbt** werden aus `config.yaml`: Ansprechpartner, Telefon, Ort und Postleitzahl (seit P8b-05: leer, bis der Mandant sie angibt; ohne
 Postleitzahl keine Entfernungen), die Adresse (`app.oeffentliche_url`, `app.erlaubte_hosts`) und die Versandwege
 WhatsApp und E-Mail (bleiben aus, bis der Mandant sie in `mandant.yaml` selbst einträgt) – sonst sendete ein Mandant über das

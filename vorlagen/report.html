@@ -205,6 +205,7 @@ textarea{width:100%;font:14px/1.55 system-ui,sans-serif;padding:10px;border-radi
     {% endif %}
   </header>
 
+  {% if app and app.einrichtung %}<p class="kasten" id="einrichtung-offen">Die Einrichtung ist noch nicht abgeschlossen. <a href="/einrichtung">Einrichtung fortsetzen</a></p>{% endif %}
   {% if app %}
   <nav class="hauptnav" aria-label="Hauptmenü">
     <a href="#tag" aria-controls="tag">Mein Tag</a><a href="#suche" aria-controls="suche">Fahrzeuge suchen</a>

@@ -6,6 +6,20 @@ Wert „–“.
 
 ---
 
+## P8b-06 – Einrichtungsassistent beim ersten Login (27.12.2026) · Status: REVIEW
+
+- **Auftrag:** Betreiber: „Arbeite bitte das nächste Arbeitspaket aus“. Zweig vom Integrationszweig (nach PR #75).
+- **Umsetzung:** Seite `/einrichtung` (nur Inhaber) mit Firma, Standort, Eingang und Team; `wmscout/assistent.py`, `POST /api/einrichtung`,
+  Umleitung beim Öffnen der App für Mandanten ohne Kontaktdaten, Hinweis auf Ankaufsliste und Handy-Startseite, Link unter „Einstellungen“.
+  Keine Migration. ADR-078.
+- **QA (qa-security-reviewer):** Freigabe mit Auflagen, nichts Kritisches. Behoben: M1 vollständige Mandanten und weitere Inhaber wurden nach
+  freiwilligem Öffnen umgeleitet; M2 Einladungslinks gingen ohne Warnung verloren; M3 „Später fortsetzen“ verwarf Eingaben ohne Rückfrage; M4 ein
+  Fehler in der Mail-Ablage versperrte den Weg in die App; N1/N2 Rückkehr zur Ausgangsseite samt Direktlink; N3 Rückfrage bei fehlenden
+  Angaben; N4 nur aktive Zugänge zählen; N5 Fokus; N6 verständlicher Hinweis ohne Postfach; N7 Gliederung. Kein zweiter QA-Durchgang.
+- **Nicht geprüft:** Screenreader, Safari/iOS, Firefox, installierte Handy-App auf einem Gerät, HTTPS hinter einem Proxy, Windows (CI).
+
+---
+
 ## P8b-05 – Einstellungen in der Oberfläche (27.12.2026) · Status: REVIEW
 
 - **Auftrag:** Betreiber: „Arbeite das nächste Arbeitspaket p8b komplett aus“. Zweig vom Integrationszweig (nach PR #74).

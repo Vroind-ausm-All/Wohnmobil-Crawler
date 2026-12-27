@@ -24,6 +24,7 @@ from .normalisierung.geo import plz_bekannt
 from .schalter import pruefe_eingaenge
 
 log = logging.getLogger("scout")
+ASSISTENT = "assistent"            # Stand des Einrichtungsassistenten (P8b-06) in derselben Tabelle, kein Konfigurationswert
 _STEUERZEICHEN = anschreiben.STEUERZEICHEN
 PAARE = (("filter.preis_min", "filter.preis_max", "„Preis ab“ muss kleiner sein als „Preis bis“"),
          ("rechner.ampel.gruen_bis", "rechner.ampel.gelb_bis", "Grün muss vor Gelb enden"))
@@ -257,7 +258,7 @@ class Firmeneinstellungen:
         """{Schlüssel: (Wert, geändert am, Name)}. Unbekannte oder nicht mehr gültige Einträge zählen nicht: Der Start scheitert nie daran."""
         erg = {}
         for r in self.con.execute("SELECT e.schluessel, e.wert, e.geaendert_am, n.name FROM einstellungen e "
-                                  "LEFT JOIN nutzer n ON n.id=e.geaendert_von"):
+                                  "LEFT JOIN nutzer n ON n.id=e.geaendert_von WHERE e.schluessel != ?", (ASSISTENT,)):
             f = FELDER.get(r["schluessel"])
             try:
                 if not f:
@@ -288,7 +289,7 @@ class Firmeneinstellungen:
 
     def uebernehmen(self) -> bool:
         """Gespeicherte Werte in die Konfiguration übernehmen; True, wenn sich etwas geändert hat (z. B. durch einen anderen Prozess)."""
-        stand = [tuple(r) for r in self.con.execute("SELECT schluessel, wert FROM einstellungen ORDER BY schluessel")]
+        stand = [tuple(r) for r in self.con.execute("SELECT schluessel, wert FROM einstellungen WHERE schluessel != ? ORDER BY schluessel", (ASSISTENT,))]
         if stand == self._stand:
             return False
         werte = self._gespeichert()
