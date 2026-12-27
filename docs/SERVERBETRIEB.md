@@ -200,7 +200,7 @@ abgelegt werden konnte, bleibt dort und wird beim nächsten Lauf erneut versucht
 
 ## 12. Konto-Mails
 
-Einladungen, später E-Mail-Bestätigung und „Passwort vergessen“ (P8b-01, ADR-073). Der Versand ist aus, bis der Betreiber einen
+Einladungen, „Passwort vergessen“ (P8b-04) und später die E-Mail-Bestätigung (P8b-01, ADR-073). Der Versand ist aus, bis der Betreiber einen
 Mailanbieter wählt (F17). Verkäufer werden darüber nie angeschrieben.
 
 1. Beim Mailanbieter ein eigenes Postfach für den Absender anlegen (z. B. `konto@scout.example.de`) und einen AV-Vertrag abschließen.
@@ -220,6 +220,13 @@ Die App versendet im Hintergrund; ist der Mailserver nicht erreichbar, wird nach
 die Gültigkeit des Links hinaus. Bricht der Dienst genau während des Versands ab oder ist
 die Warteschlange danach länger gesperrt, kann eine Mail doppelt ankommen. Wird der Versand ausgeschaltet, leert der nächste App-Start
 die Warteschlange. Fehlen die Zugangsdaten, steht das beim Start im Protokoll und in `kontomail status`.
+
+**Passwort vergessen:** Der Link auf der Anmeldeseite erscheint, sobald der Versand aktiv ist und `app → oeffentliche_url` eine https-Adresse
+ist. Er hilft nur Zugängen mit hinterlegter E-Mail-Adresse: Sie wird bei einer Einladung per Mail übernommen, sonst trägt sie der Inhaber unter
+„Zugänge“ ein oder der Betreiber mit `scout.py nutzer email NAME --email ADRESSE`. Bestehende Zugänge haben zunächst keine. Ohne Adresse hilft
+wie bisher eine neue Einladung oder `scout.py nutzer passwort NAME`. Hinter einem Reverse-Proxy `app → vertrauter_proxy: true` setzen: Sonst
+zählen alle Besucher als ein Absender, und 20 Anfragen sperren die Funktion für alle bis zu 24 Stunden.
+
 `daten/konto-mails.sqlite` enthält bis zum Versand Einmal-Links und gehört nicht in Sicherungen.
 
 ## 13. Mehrere Mandanten auf dem Server

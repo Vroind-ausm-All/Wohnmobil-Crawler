@@ -1002,7 +1002,8 @@ class Anfrage:
                 # eigener Zähler: Einladungen und „Passwort vergessen“ verdrängen sich nicht gegenseitig
                 kontomail.Warteschlange(k.basis, wartezeit=0.3).einreihen(
                     "passwort", email, {"name": n["name"], "link": k.app_link(f"/passwort#{n['token']}")},
-                    mandant=f"{(k.cfg.get('mandant') or {}).get('kennung', '')}/passwort", max_je_tag=k.kontomail.max_je_tag, bezug=f"nutzer:{n['id']}")
+                    mandant=f"{(k.cfg.get('mandant') or {}).get('kennung', '')}/passwort", max_je_tag=4 * k.kontomail.max_je_tag,
+                    bezug=f"nutzer:{n['id']}", je_stunde=True)
         except Exception as e:  # noqa: BLE001 – ein Fehler nur bei vorhandenem Zugang verriete ihn; Betreiber sieht ihn im Protokoll
             log.error("Passwort vergessen: Mail nicht eingereiht (%s)", type(e).__name__)
         time.sleep(max(0.0, PASSWORT_DAUER - (time.monotonic() - beginn)))
@@ -1073,7 +1074,9 @@ class Anfrage:
             time.sleep(1)
             raise Antwort(401, "Name oder Passwort falsch")
         with k.sperre:
-            token = k.team.sitzung_anlegen(nid)
+            token = k.team.sitzung_anlegen(nid, gespeichert)
+        if not token:                                                      # Passwort inzwischen geändert oder Zugang gesperrt
+            raise Antwort(401, "Name oder Passwort falsch")
         k.bremse.erfolg(ip, name)
         log.info("Anmeldung: %s von %s", name[:40], ip)
         return self._mit_sitzung({"ok": True}, token)

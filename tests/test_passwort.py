@@ -126,6 +126,46 @@ def test_ablauf_adresswechsel_sperre_und_passwort_entwerten(k, gast, w):
     assert k.team.passwort_link_gueltig(t) is None and k.team.passwort_link_einloesen(t, "x") is None
 
 
+def test_laufende_anmeldung_ueberlebt_das_zuruecksetzen_nicht(k, gast, mserver, monkeypatch):
+    """QA M1: altes Passwort geprüft, dann Link eingelöst, erst danach die Sitzung angelegt."""
+    t, geprueft, weiter, erg = k.team.passwort_link("anna@example.de")["token"], threading.Event(), threading.Event(), []
+    echt = api.pruefe_passwort
+
+    def langsam(*a):
+        ok = echt(*a)
+        geprueft.set()
+        weiter.wait(20)
+        return ok
+    monkeypatch.setattr(api, "pruefe_passwort", langsam)
+    alt = Client(mserver.server_address[1], host="a.test")
+    th = threading.Thread(target=lambda: erg.append(alt("POST", "/api/login", {"name": "Anna", "passwort": "sicher1234"})[0]))
+    th.start()
+    assert geprueft.wait(20)
+    assert gast("POST", NEU, {"token": t, "passwort": "ganz-neu-123"})[0] == 200
+    weiter.set()
+    th.join(30)
+    assert erg == [401] and alt.cookie is None and k.db.con.execute("SELECT COUNT(*) FROM sitzungen").fetchone()[0] == 0
+
+
+def test_grenze_je_adresse_gilt_je_stunde_und_mandant(w, tmp_path):
+    werte = {"name": "Anna", "link": "https://a.test/passwort#x"}
+
+    def rein(jetzt, mandant="a/passwort"):
+        return w.einreihen("passwort", "anna@example.de", werte, mandant=mandant, max_je_tag=200, jetzt=jetzt, je_stunde=True)
+    for i in range(5):
+        rein(1_000_000 + i)
+    with pytest.raises(kontomail.KontoMailFehler, match="einer Stunde"):
+        rein(1_000_100)
+    assert rein(1_000_100, "b/passwort") and rein(1_003_700)                                             # andere Firma; eine Stunde später
+
+
+def test_sperren_entwertet_links_dauerhaft(k):
+    t = k.team.passwort_link("anna@example.de")["token"]
+    k.team.nutzer_aktiv_setzen("Anna", False)
+    k.team.nutzer_aktiv_setzen("Anna", True)
+    assert k.team.passwort_link_gueltig(t) is None
+
+
 def test_gleichzeitig_einloesen_nur_einmal(k, mserver):
     t, erg = k.team.passwort_link("anna@example.de")["token"], []
 
