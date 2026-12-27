@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="/static/icon-192.png">
+<title>Betreiber-Verwaltung</title>
+<link rel="stylesheet" href="/static/mobil.css">
+<style>main{max-width:960px} body{padding-bottom:16px} .karte{overflow-wrap:anywhere} .werte{display:flex;flex-wrap:wrap;gap:4px 18px;margin:6px 0;font-size:14px}
+.werte span{color:var(--mute)} .reihe>.knopf{flex:0 1 auto} .reihe label{margin:0;flex:1 1 180px} table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{text-align:left;padding:4px 8px 4px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}</style>
+</head>
+<body>
+<header class="kopf"><span class="marke">Betreiber-Verwaltung</span><span>{{ name }}</span><button class="knopf klein" id="abmelden" type="button">Abmelden</button></header>
+<main>
+<p id="meldung" class="fehler" role="alert" tabindex="-1"></p>
+{% set datum = "%s.%s.%s" %}
+{% macro tag(t) %}{% if t %}{{ datum|format(t[8:10], t[5:7], t[:4]) }}{% else %}–{% endif %}{% endmacro %}
+{% macro mb(n) %}{{ ("%.1f"|format(n / 1048576)).replace(".", ",") }} MB{% endmacro %}
+
+<h2>Wartende Registrierungen ({{ antraege|length }})</h2>
+{% for a in antraege %}
+<section class="karte" data-antrag="{{ a.id }}">
+  <div class="zeile"><span class="titel">{{ a.firma }}</span><span class="tag {{ 'rot' if a.tage >= erinnern else 'gelb' }}">wartet {{ "seit heute" if a.tage < 1 else "seit 1 Tag" if a.tage == 1 else "seit %d Tagen"|format(a.tage) }}</span></div>
+  <p class="leise">{{ a.name }} · {{ a.email }} · Nr. {{ a.id }}</p>
+  <div class="reihe" style="align-items:flex-end">
+    <label>Kennung (Adresse des Kunden, später nicht änderbar)<input value="{{ a.vorschlag }}" maxlength="31" autocapitalize="none" spellcheck="false"{% if a.kennung %} readonly{% endif %}></label>
+    <button class="knopf primaer" type="button" data-freigeben>Freischalten</button>
+    <button class="knopf gefahr" type="button" data-ablehnen>Ablehnen</button>
+  </div>
+</section>
+{% else %}<p class="leise">Keine Registrierung wartet auf Freischaltung.</p>{% endfor %}
+{% if unbestaetigt %}<p class="leise">{{ unbestaetigt }} weitere {{ "hat" if unbestaetigt == 1 else "haben" }} die E-Mail-Adresse noch nicht bestätigt.</p>{% endif %}
+
+<h2>Kunden ({{ kunden|length }})</h2>
+{% set namen = {"aktiv": ("aktiv", "gruen"), "gesperrt": ("gesperrt, nur lesen", "rot"), "wartet": ("wird freigeschaltet", "gelb"), "anlage": ("Anlegen abgebrochen", "gelb")} %}
+{% for k in kunden %}
+<section class="karte" data-kunde="{{ k.kennung }}" data-name="{{ k.name }}">
+  <div class="zeile"><span class="titel">{{ k.name }}</span><span class="tag {{ namen.get(k.status, ('', ''))[1] }}">{{ namen.get(k.status, (k.status, ''))[0] }}</span></div>
+  <p class="leise">{{ k.kennung }} · {{ k.hosts|join(", ") or "keine Adresse" }}</p>
+  <div class="werte">
+    <div><span>Tarif</span> {{ k.tarif or "–" }}</div><div><span>Kunde seit</span> {{ tag(k.angelegt) }}</div>
+    <div><span>Letzte Anmeldung</span> {{ tag(k.letzte_anmeldung) }}</div><div><span>Zugänge</span> {{ "–" if k.nutzer is none else k.nutzer }}</div>
+    <div><span>Speicher</span> {{ mb(k.speicher) }}</div>
+  </div>
+  {% if k.lesbar %}<div class="werte"><div><span>{{ monat }}:</span></div>{% for z, titel in zaehler.items() %}<div><span>{{ titel }}</span> {{ "–" if k.zaehler[z] is none else k.zaehler[z] }}</div>{% endfor %}</div>
+  {% else %}<p class="leise">Nutzungszahlen sind noch nicht vorhanden oder nicht lesbar.</p>{% endif %}
+  {% if k.status == "aktiv" %}<button class="knopf klein gefahr" type="button" data-sperren>Sperren</button>
+  {% elif k.status == "gesperrt" %}<button class="knopf klein" type="button" data-entsperren>Entsperren</button>{% endif %}
+</section>
+{% else %}<p class="leise">Noch keine Kunden.</p>{% endfor %}
+
+<h2>Protokoll</h2>
+{% set aktionen = {"gesperrt": "Kunde gesperrt", "entsperrt": "Kunde entsperrt", "freigeschaltet": "Registrierung freigeschaltet", "abgelehnt": "Registrierung abgelehnt",
+  "angelegt": "Kunde angelegt", "anmeldung": "angemeldet", "anmeldung_fehlgeschlagen": "Anmeldung fehlgeschlagen", "zugang_gesetzt": "Zugang gesetzt", "zugang_geloescht": "Zugang gelöscht"} %}
+<table><thead><tr><th>Zeit</th><th>Wer</th><th>Aktion</th></tr></thead><tbody>
+{% for p in protokoll %}<tr><td>{{ tag(p.zeit) }} {{ p.zeit[11:16] }}</td><td>{{ p.wer }}</td><td>{{ aktionen.get(p.aktion, p.aktion) }}{% if p.objekt %}: {{ p.objekt }}{% endif %}</td></tr>
+{% endfor %}</tbody></table>
+</main>
+<script>
+(function(){
+  var CSRF = {{ csrf|tojson }}, meldung = document.getElementById('meldung');
+  function api(url, d){
+    return fetch(url, {method:'POST', headers:{'Content-Type':'application/json', 'X-Betrieb-Token':CSRF}, body:JSON.stringify(d || {})})
+      .then(function(r){ return r.json().then(function(x){ if(r.status === 401){ location.reload(); } if(!r.ok) throw new Error(x.fehler); return x; }); });
+  }
+  function los(knopf, url, d, danach){
+    knopf.disabled = true; meldung.textContent = '';
+    api(url, d).then(function(x){ if(danach) danach(x); location.reload(); }, function(e){ knopf.disabled = false; meldung.textContent = e.message; meldung.focus(); });
+  }
+  function jeder(auswahl, fn){ document.querySelectorAll(auswahl).forEach(function(b){ b.onclick = function(){ fn(b, b.closest('section')); }; }); }
+  jeder('[data-sperren]', function(b, s){
+    if(confirm(s.dataset.name + ' sperren?\n\nAlle Zugänge können dann nur noch lesen. Das gilt sofort. Es geht keine Nachricht an den Kunden.')) los(b, '/api/kunden/' + s.dataset.kunde + '/sperren');
+  });
+  jeder('[data-entsperren]', function(b, s){ if(confirm(s.dataset.name + ' entsperren?')) los(b, '/api/kunden/' + s.dataset.kunde + '/entsperren'); });
+  jeder('[data-freigeben]', function(b, s){
+    var kennung = s.querySelector('input').value.trim();
+    if(confirm('Mit der Kennung „' + kennung + '“ freischalten? Sie lässt sich später nicht ändern.')) los(b, '/api/registrierungen/' + s.dataset.antrag + '/freigeben', {kennung: kennung},
+      function(x){ alert('Freigeschaltet: ' + x.adresse + (x.mail ? '\nDer Kunde wird per E-Mail benachrichtigt.' : '\nEs geht KEINE E-Mail hinaus – bitte die Adresse selbst weitergeben.')); });
+  });
+  jeder('[data-ablehnen]', function(b, s){
+    if(confirm('Antrag ablehnen?\n\nAlle Angaben werden gelöscht. Es geht keine E-Mail hinaus.')) los(b, '/api/registrierungen/' + s.dataset.antrag + '/ablehnen', {bestaetigt: true});
+  });
+  document.getElementById('abmelden').onclick = function(){ los(this, '/api/abmelden'); };
+})();
+</script>
+</body>
+</html>

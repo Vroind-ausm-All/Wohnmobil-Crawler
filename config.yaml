@@ -372,6 +372,12 @@ plattform:
   mails_je_tag: 200                # Mails der Registrierung in 24 Stunden
   impressum: {name: "", anschrift: "", telefon: "", email: "", vertreten_durch: "", register: "", ust_id: ""}
 
+# Betreiber-Verwaltung (P8b-07): Kunden freischalten, sperren, Nutzung sehen – ohne Einblick in deren Fachdaten. Starten: python scout.py betrieb
+# Zugang vorher anlegen: python scout.py betrieb zugang NAME. Nur auf dem Server selbst oder über Tailscale erreichbar, nie öffentlich.
+betrieb:
+  port: 8785                       # lauscht nur auf 127.0.0.1
+  oeffentliche_url: ""             # optional, nur Tailscale: https://<rechner>.<tailnet>.ts.net:8443 (tailscale serve)
+
 # --- 7b. Team ---------------------------------------------------
 # Gilt nur, wenn Nutzer angelegt sind (python scout.py nutzer anlegen …). Wer ein Inserat übernimmt, reserviert es für
 # die eingestellte Zeit; danach ist es wieder frei, solange noch kein Kontakt bestätigt wurde.

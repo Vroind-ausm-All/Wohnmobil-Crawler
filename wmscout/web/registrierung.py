@@ -128,7 +128,7 @@ class PlattformAnfrage(PortalAnfrage):
             raise Antwort(404, "nicht gefunden")
         host = (parse_qs(urlparse(self.h.path).query).get("domain") or [""])[0].strip().lower()
         eigene = host and host == urlparse(self.k.p["oeffentliche_url"]).netloc
-        if eigene or (host and len(host) <= 260 and self.k.registrierungen.plattform.aktiver_mandant(host)):
+        if eigene or (host and len(host) <= 260 and self.k.registrierungen.plattform.bedienter_mandant(host)):
             return self.json(200, {"ok": True})
         raise Antwort(404, "nicht gefunden")
 

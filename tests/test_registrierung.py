@@ -417,7 +417,8 @@ def test_migration_eines_bestehenden_verzeichnisses(pcfg, tmp_path, monkeypatch)
     with monkeypatch.context() as m:
         m.setattr(plattform, "SCHEMA", 1)
         p = Plattform(pcfg, tmp_path)
-        p.anlegen("firma-a", "A", "https://a.test")
+        mandanten.anlegen(pcfg, tmp_path, "firma-a", "A", "https://a.test")
+        p.abgleich()
         p.zustimmung_merken("firma-a", "agb", "0.9", "Anna")
     p, fehler = Plattform(pcfg, tmp_path), []
 
@@ -431,7 +432,7 @@ def test_migration_eines_bestehenden_verzeichnisses(pcfg, tmp_path, monkeypatch)
     [x.join(30) for x in t]
     assert fehler == [] and reg.Registrierungen(pcfg, tmp_path).liste() == []
     assert p.kunden()["firma-a"]["status"] == AKTIV and p.zustimmungen("firma-a")[0]["version"] == "0.9"
-    assert len(list((p.wurzel / plattform.SICHERUNGEN).glob("*vor-v2*.sqlite"))) >= 1
+    assert len(list((p.wurzel / plattform.SICHERUNGEN).glob("*vor-v3*.sqlite"))) >= 1
 
 
 def test_cli(pcfg, tmp_path):

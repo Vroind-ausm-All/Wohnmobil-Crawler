@@ -37,6 +37,8 @@ from .. import datenrechte
 from .. import verkauf as vk
 from ..datenbank import Datenbank
 from ..firmeneinstellungen import Firmeneinstellungen
+from ..mandanten import MandantenFehler
+from ..plattform import GESPERRT, Plattform
 from ..verkauf import Eingabefehler, VerkaufSpeicher
 from .api import MAX_FOTO, STATIC, _bild_bytes, Antwort
 from .sicherheit import SICHERHEITS_KOPF
@@ -174,6 +176,17 @@ class PortalKontext:
         self.sperre = threading.Lock()
         self.env = Environment(loader=FileSystemLoader(str(basis / "vorlagen")), autoescape=True)
 
+    def gesperrt(self) -> bool:
+        """Mandant vom Betreiber gesperrt (P8b-07): keine neuen Anfragen; Status und Löschen bleiben den Verkäufern erhalten."""
+        if not (kennung := (self.cfg.get("mandant") or {}).get("kennung")):
+            return False
+        p = Plattform(self.cfg, self.basis)
+        try:
+            return p.pfad.exists() and p.status(kennung) == GESPERRT
+        except MandantenFehler as e:
+            log.warning("Portal: Status des Mandanten nicht lesbar (%s)", e)
+            return False
+
     def herkuenfte(self, port: int) -> set[str]:
         h = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
         if self.p["oeffentliche_url"]:
@@ -295,6 +308,8 @@ class PortalAnfrage:
             raise Antwort(404, "nicht gefunden")
         if not self.k.ip_sendungen.erlaubt(self.client_ip()):        # vor dem Lesen des Inhalts (B3)
             raise Antwort(429, "Zu viele Anfragen – bitte kurz warten")
+        if p in ("/api/portal/anfrage", "/api/portal/foto") and self.k.gesperrt():
+            raise Antwort(503, "Zurzeit nehmen wir keine neuen Anfragen an")
         if p == "/api/portal/anfrage":
             return self.json(200, self.anfrage(self.lies(MAX_ANFRAGE_JSON)))
         if p == "/api/portal/foto":

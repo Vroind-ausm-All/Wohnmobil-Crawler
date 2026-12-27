@@ -31,7 +31,7 @@ from .team import lade_team_sicht
 from .web.api import Kontext, bearbeite
 from .web.sicherheit import SICHERHEITS_KOPF
 from . import bewertungsverlauf, datenrechte, kontomail, mandanten
-from .plattform import AKTIV, Plattform
+from .plattform import BEDIENT, GESPERRT, Plattform
 from .sicherung import sicherung_ordner as _sicherung_ordner
 
 log = logging.getLogger("scout")
@@ -45,6 +45,7 @@ class Suchlauf:
         self.thread: threading.Thread | None = None
         self.letzter_start: str | None = None
         self.cfg_kopie = lambda: self.cfg    # Momentaufnahme je Lauf: Änderungen in der Oberfläche gelten ab dem nächsten (P8b-05)
+        self.gesperrt = lambda: False        # Mandant vom Betreiber gesperrt (P8b-07): keine neuen Daten
         self.bei_ende: list = []           # Rückrufe mit den bewerteten Zeilen (Cache leeren, WhatsApp …)
         self.stand = {"laeuft": False, "meldung": "", "fehler": None, "ende": None, "neue_treffer": 0, "preissenkungen": 0,
                       "nachfassen": 0, "naechste_auto": None}
@@ -68,6 +69,9 @@ class Suchlauf:
     def starte(self, ausloeser: str = "manuell") -> bool:
         """``ausloeser``: „manuell“ (Knopf) oder „auto“ (Auto-Suche: beachtet Intervalle je Quelle und die Pause nach einer Sperre, P4-04)."""
         if self.thread and self.thread.is_alive():
+            return False
+        if self.gesperrt():
+            self.stand.update(meldung="Zugang gesperrt – es werden keine neuen Inserate geholt.")
             return False
         sperre = Laufsperre(self.db_pfad)          # auch gegen „scout.py lauf“ aus der Aufgabenplanung (anderer Prozess)
         if not sperre.erwerben():
@@ -180,10 +184,11 @@ class AutoSuche:
 
 
 def baue_handler(k: Kontext | None = None, waehle=None):
-    """Einzelbetrieb: ein Kontext. Mandanten (G2): ``waehle(host) -> Kontext | None`` – allein der Hostname entscheidet."""
+    """Einzelbetrieb: ein Kontext. Mandanten (G2): ``waehle(host) -> (Kontext | None, gesperrt)`` – allein der Hostname entscheidet."""
     class Handler(BaseHTTPRequestHandler):
         server_version = "WohnmobilScout"
         sys_version = ""                 # keine Python-Version im Server-Kopf (G0)
+        gesperrt = False                 # Mandant darf nur lesen (P8b-07); gilt je Anfrage
         timeout = 30                     # langsame/hängende Verbindungen nach 30 s schließen (Slowloris, G0)
 
         def log_message(self, fmt, *args):
@@ -192,7 +197,7 @@ def baue_handler(k: Kontext | None = None, waehle=None):
         def _kontext(self) -> Kontext | None:
             if waehle is None:
                 return k
-            gewaehlt = waehle((self.headers.get("Host") or "").strip().lower())
+            gewaehlt, self.gesperrt = waehle((self.headers.get("Host") or "").strip().lower())
             if gewaehlt is None:            # unbekannter Hostname: Inhalt nicht lesen, keine Mandanten verraten
                 body = b'{"fehler": "Dieser Hostname ist nicht freigegeben"}'
                 self.send_response(403)
@@ -251,7 +256,7 @@ def _kontext(cfg: dict, db: Datenbank, basis: Path) -> tuple[Kontext, Suchlauf]:
 
 class Mandantenwahl:
     """Hostname → Kontext (P8b-02). Jede Anfrage wird gegen das Kundenverzeichnis geprüft: Wechselt eine Adresse den Kunden oder ist er
-    nicht mehr „aktiv“, landet sie nie beim bisherigen Mandanten. Ein neuer Mandant wird beim ersten Aufruf geöffnet. Ist das Verzeichnis
+    nicht mehr bedient, landet sie nie beim bisherigen Mandanten. Ein neuer Mandant wird beim ersten Aufruf geöffnet. Ist das Verzeichnis
     gerade gesperrt, gilt für bekannte Hostnamen die letzte Zuordnung."""
     PAUSE = 30                           # Sekunden, bis ein Mandant nach einem Fehler erneut geöffnet bzw. dieselbe Störung erneut gemeldet wird
 
@@ -260,6 +265,7 @@ class Mandantenwahl:
         self.lokal: dict[str, Kontext] = {}                      # 127.0.0.1/localhost → Mandant aus --lokal
         self.nach_host: dict[str, Kontext] = {}
         self.kontexte: dict[str, tuple[Kontext, Suchlauf]] = {}
+        self.gesperrt: set[str] = set()  # letzter bekannter Stand, gebraucht nur bei gestörtem Verzeichnis
         self.bei_neu = None              # Rückruf(kontext, suchlauf) für später geöffnete Mandanten (Auto-Suche)
         self._sperre, self._pause = threading.Lock(), {}
 
@@ -270,20 +276,38 @@ class Mandantenwahl:
         self._pause[was] = time.monotonic() + self.PAUSE
         return False
 
-    def __call__(self, host: str) -> Kontext | None:
-        if host in self.lokal:
-            return self.lokal[host]
-        if not host or len(host) > 260:
-            return None
+    def _merke(self, kennung: str, gesperrt: bool) -> bool:
+        (self.gesperrt.add if gesperrt else self.gesperrt.discard)(kennung)
+        return gesperrt
+
+    def ist_gesperrt(self, kennung: str) -> bool:
         try:
-            kennung = self.plattform.aktiver_mandant(host)
+            return self._merke(kennung, self.plattform.status(kennung) == GESPERRT)
+        except mandanten.MandantenFehler:
+            return kennung in self.gesperrt
+
+    def auswahl(self, host: str) -> tuple[Kontext | None, bool]:
+        """Kontext und ob der Mandant nur lesen darf (P8b-07) – beides bei jeder Anfrage frisch aus dem Verzeichnis."""
+        if k := self.lokal.get(host):
+            return k, self.ist_gesperrt(k.cfg["mandant"]["kennung"])
+        if not host or len(host) > 260:
+            return None, False
+        try:
+            treffer = self.plattform.bedienter_mandant(host)
         except mandanten.MandantenFehler as e:
             if not self._pausiert(""):
                 log.error("%s – bekannte Adressen werden nach letztem Stand bedient", e)
-            return self.nach_host.get(host)
-        if kennung is None:
+            k = self.nach_host.get(host)
+            return k, k is not None and k.cfg["mandant"]["kennung"] in self.gesperrt
+        if treffer is None:
             self.nach_host.pop(host, None)
-            return None
+            return None, False
+        return self._kontext_zu(host, treffer[0]), self._merke(*treffer)
+
+    def __call__(self, host: str) -> Kontext | None:
+        return self.auswahl(host)[0]
+
+    def _kontext_zu(self, host: str, kennung: str) -> Kontext | None:
         k = self.nach_host.get(host)
         if k is not None and k.cfg["mandant"]["kennung"] == kennung:
             return k
@@ -296,7 +320,9 @@ class Mandantenwahl:
         except BaseException:
             db.con.close()
             raise
-        self.kontexte[cfg["mandant"]["kennung"]] = (k, suchlauf)
+        kennung = cfg["mandant"]["kennung"]
+        suchlauf.gesperrt = lambda: self.ist_gesperrt(kennung)
+        self.kontexte[kennung] = (k, suchlauf)
         return k
 
     def _zuordnen(self, host: str, kennung: str) -> Kontext | None:
@@ -340,13 +366,13 @@ def erstelle_server_mandanten(grund_cfg: dict, basis: Path, port: int = 8765, lo
     plattform = Plattform(grund_cfg, basis)
     plattform.abgleich()
     kunden = plattform.kunden()
-    if lokal and kunden[lokal]["status"] != AKTIV:
+    if lokal and kunden[lokal]["status"] not in BEDIENT:
         raise mandanten.MandantenFehler(f"--lokal {lokal}: Mandant ist nicht aktiv")
     wahl = Mandantenwahl(grund_cfg, basis, plattform)
     for cfg in liste:
-        if kunden[cfg["mandant"]["kennung"]]["status"] == AKTIV:
+        if kunden[cfg["mandant"]["kennung"]]["status"] in BEDIENT:
             wahl.nach_host.update(dict.fromkeys(mandanten.hosts(cfg), wahl.oeffne(cfg)))
-    server = Server(("127.0.0.1", port), baue_handler(waehle=wahl))
+    server = Server(("127.0.0.1", port), baue_handler(waehle=wahl.auswahl))
     if lokal:                                    # erst nach dem Binden: tatsächlicher Port (auch bei Port 0)
         p = server.server_address[1]
         wahl.lokal[f"127.0.0.1:{p}"] = wahl.lokal[f"localhost:{p}"] = wahl.kontexte[lokal][0]

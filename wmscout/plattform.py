@@ -22,8 +22,10 @@ log = logging.getLogger("scout.plattform")
 
 DATEI = "plattform.sqlite"
 SICHERUNGEN = "_sicherungen"            # im Mandantenordner; keine gültige Kennung, also nie mit einem Mandanten zu verwechseln
-WARTET, AKTIV = "wartet", "aktiv"       # nur „aktiv“ wird bedient; Sperre und Kündigung folgen mit P8b-07/P8c-02
-STATUS = (WARTET, AKTIV)
+WARTET, AKTIV, GESPERRT = "wartet", "aktiv", "gesperrt"      # „gesperrt“: nur lesen (P8b-07); Kündigung folgt mit P8c-02
+STATUS = (WARTET, AKTIV, GESPERRT)
+BEDIENT = (AKTIV, GESPERRT)
+KOMMANDOZEILE = "Kommandozeile"         # „wer“ im Protokoll, wenn die Aktion nicht aus der Betreiber-Verwaltung kommt
 ANLAGE = "anlage"                       # Anlegen begonnen, Ordner noch nicht bestätigt – nur intern; nach einem Abbruch „anlegen“ wiederholen
 # Nie als Kennung (= Subdomain) für neue Kunden: Adressen der Plattform, der Technik und solche, die nach dem Betreiber aussehen
 RESERVIERT = frozenset("""admin administrator api app autoconfig autodiscover betrieb betreiber blog cdn dev dns eingang email en de ftp help hilfe
@@ -42,12 +44,21 @@ SCHRITTE = {
         "email TEXT NOT NULL COLLATE NOCASE, passwort_hash TEXT, token_hash TEXT UNIQUE, status TEXT NOT NULL, kennung TEXT UNIQUE, "
         "agb TEXT NOT NULL, av TEXT NOT NULL, erstellt TEXT NOT NULL, ablauf TEXT NOT NULL, bestaetigt TEXT, entschieden TEXT)",
         "CREATE UNIQUE INDEX registrierung_email ON registrierungen(email) WHERE status IN ('bestaetigt', 'freigegeben')"),
+    # Betreiber-Verwaltung (P8b-07): eigene Zugänge, Protokoll jeder Aktion (nur anfügbar)
+    3: ("CREATE TABLE betreiber (name TEXT PRIMARY KEY COLLATE NOCASE, passwort_hash TEXT NOT NULL, geaendert TEXT NOT NULL)",
+        "CREATE TABLE protokoll (id INTEGER PRIMARY KEY AUTOINCREMENT, zeit TEXT NOT NULL, wer TEXT NOT NULL, aktion TEXT NOT NULL, objekt TEXT)",
+        "CREATE TRIGGER protokoll_nur_anfuegen_u BEFORE UPDATE ON protokoll BEGIN SELECT RAISE(ABORT, 'Protokoll ist nur anfügbar'); END",
+        "CREATE TRIGGER protokoll_nur_anfuegen_d BEFORE DELETE ON protokoll BEGIN SELECT RAISE(ABORT, 'Protokoll ist nur anfügbar'); END"),
 }
 SCHEMA = max(SCHRITTE)
 
 
 def _jetzt() -> str:
     return datetime.now().isoformat(timespec="seconds")
+
+
+class StatusKonflikt(mandanten.MandantenFehler):
+    """Der Kunde hat inzwischen einen anderen Status."""
 
 
 class Plattform:
@@ -129,13 +140,29 @@ class Plattform:
         with self.db() as con:
             return {r["kennung"]: dict(r) for r in con.execute("SELECT * FROM kunden ORDER BY kennung")}
 
-    def aktiver_mandant(self, host: str) -> str | None:
-        """Kennung zum Hostnamen, nur für Kunden mit Status „aktiv“."""
+    def hostnamen(self) -> dict[str, list[str]]:
+        if not self.pfad.exists():
+            return {}
+        erg: dict[str, list[str]] = {}
+        with self.db() as con:
+            for r in con.execute("SELECT host, kennung FROM hostnamen ORDER BY host"):
+                erg.setdefault(r["kennung"], []).append(r["host"])
+        return erg
+
+    def status(self, kennung: str) -> str | None:
+        if not self.pfad.exists():
+            raise mandanten.MandantenFehler(f"{self.pfad} fehlt")
+        with self.db(wartezeit=0.3) as con:
+            r = con.execute("SELECT status FROM kunden WHERE kennung=?", (kennung,)).fetchone()
+        return r[0] if r else None
+
+    def bedienter_mandant(self, host: str) -> tuple[str, bool] | None:
+        """(Kennung, gesperrt) zum Hostnamen, nur für Kunden, die bedient werden."""
         if not self.pfad.exists():
             raise mandanten.MandantenFehler(f"{self.pfad} fehlt")
         with self.db(wartezeit=0.3) as con:                     # läuft bei jeder Anfrage
-            r = con.execute("SELECT kennung FROM hostnamen JOIN kunden USING (kennung) WHERE host=? AND status=?", (host, AKTIV)).fetchone()
-        return r[0] if r else None
+            r = con.execute("SELECT kennung, status FROM hostnamen JOIN kunden USING (kennung) WHERE host=?", (host,)).fetchone()
+        return (r["kennung"], r["status"] == GESPERRT) if r and r["status"] in BEDIENT else None
 
     # ---------- Abgleich mit den Mandantenordnern ----------
     def abgleich(self, streng: bool = True) -> dict:
@@ -228,6 +255,8 @@ class Plattform:
                 elif mandanten.hosts(mandanten.mandant_cfg(self.cfg, self.basis, kennung)) != {host}:
                     raise mandanten.MandantenFehler(f"{ziel} gibt es schon mit einer anderen Adresse")
                 con.execute("UPDATE kunden SET status=?, geaendert=? WHERE kennung=?", (status, _jetzt(), kennung))
+                if status == AKTIV:                                          # „wartet“ gehört zu einer Freischaltung, die selbst protokolliert
+                    self.protokolliere(con, KOMMANDOZEILE, "angelegt", kennung)
         except Exception:
             if not (ziel / "mandant.yaml").exists():                          # nichts entstanden: Kennung und Adresse wieder freigeben
                 with contextlib.suppress(mandanten.MandantenFehler), self.db(schreiben=True) as con:
@@ -251,6 +280,30 @@ class Plattform:
         with self.db(schreiben=True) as con:
             if not con.execute("UPDATE kunden SET status=?, geaendert=? WHERE kennung=?", (status, _jetzt(), kennung)).rowcount:
                 raise mandanten.MandantenFehler(f"Mandant „{kennung}“ unbekannt")
+
+    def wechseln(self, kennung: str, von: str, nach: str, wer: str) -> None:
+        """Sperren und Entsperren: nur vom erwarteten Status aus, mit Protokoll in derselben Transaktion. Wirkt ab der nächsten Anfrage."""
+        with self.db(schreiben=True) as con:
+            r = con.execute("SELECT status FROM kunden WHERE kennung=?", (kennung,)).fetchone()
+            if not r:
+                raise mandanten.MandantenFehler(f"Mandant „{kennung}“ unbekannt")
+            if r[0] != von:
+                raise StatusKonflikt(f"Kunde „{kennung}“ ist „{r[0]}“, nicht „{von}“ – bitte neu laden")
+            con.execute("UPDATE kunden SET status=?, geaendert=? WHERE kennung=?", (nach, _jetzt(), kennung))
+            self.protokolliere(con, wer, "gesperrt" if nach == GESPERRT else "entsperrt", kennung)
+        log.info("Kunde „%s“: %s → %s", kennung, von, nach)
+
+    # ---------- Protokoll der Betreiber-Aktionen (P8b-07) ----------
+    @staticmethod
+    def protokolliere(con: sqlite3.Connection, wer: str, aktion: str, objekt: str | None = None) -> None:
+        """In der laufenden Transaktion: ohne Eintrag keine Aktion. ``objekt`` ist Kennung oder Nummer, nie Angaben des Kunden."""
+        con.execute("INSERT INTO protokoll (zeit, wer, aktion, objekt) VALUES (?,?,?,?)", (_jetzt(), wer, aktion, objekt))
+
+    def protokoll(self, limit: int = 100) -> list[dict]:
+        if not self.pfad.exists():
+            return []
+        with self.db() as con:
+            return [dict(r) for r in con.execute("SELECT zeit, wer, aktion, objekt FROM protokoll ORDER BY id DESC LIMIT ?", (limit,))]
 
     def zustimmung_merken(self, kennung: str, dokument: str, version: str, nutzer: str) -> None:
         """Zustimmung zu AGB/AV-Vertrag mit Fassung (P8b-03); Einträge werden nur ergänzt, nie geändert."""

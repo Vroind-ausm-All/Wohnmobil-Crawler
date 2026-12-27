@@ -169,6 +169,7 @@
       inhalt.innerHTML =
         '<h1>Hallo ' + esc(ich.name) + "</h1>" +
         '<p class="leise">' + esc(new Date().toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long" })) + "</p>" +
+        (S.ich.gesperrt ? '<p class="hinweis warn"><b>Ihr Zugang ist zurzeit gesperrt.</b> Lesen ist möglich, Änderungen nicht. Bitte an den Anbieter wenden.</p>' : "") +
         (S.ich.einrichtung ? '<a class="karte" href="/einrichtung?von=m">Die Einrichtung ist noch nicht abgeschlossen. <b>Fortsetzen</b></a>' : "") +
         '<div class="kacheln">' +
         '<a class="kachel" href="#/liste/bereit"><b>' + d.bereit + "</b><span>Anschreiben bereit</span></a>" +
@@ -674,7 +675,7 @@
     var bid = B.id;
     return speichereServer(bid).then(syncAnzeige, function (e) {
       if (e.status === 409 && e.grund === "version") return versionsKonflikt(bid, e).then(syncAnzeige, syncAnzeige);
-      if (e.status === 409) toast(e.message);
+      if (e.status === 409 || e.grund === "gesperrt") toast(e.message);      // Entwurf bleibt auf dem Gerät und wird später gesendet
       syncAnzeige();
     });
   }

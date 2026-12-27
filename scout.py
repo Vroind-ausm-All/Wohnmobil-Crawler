@@ -504,6 +504,37 @@ def cmd_plattform(cfg, args):
         sys.exit(f"Port belegt oder nicht verfügbar: {e}")
 
 
+def cmd_betrieb(cfg, args):
+    """Betreiber-Verwaltung (P8b-07): starten, eigene Zugänge, Kunden sperren und entsperren, Protokoll."""
+    from wmscout import betrieb
+    from wmscout.plattform import AKTIV, GESPERRT, KOMMANDOZEILE
+    from wmscout.web.betrieb import starte_betrieb
+    p = Plattform(cfg, BASIS)
+    try:
+        if args.aktion == "start":
+            return starte_betrieb(cfg, BASIS, port=args.port)
+        if args.aktion == "protokoll":
+            for z in reversed(p.protokoll(200)):
+                print(f"{z['zeit'].replace('T', ' ')}  {z['wer']:<20} {z['aktion']}{': ' + z['objekt'] if z['objekt'] else ''}")
+            return
+        if not args.name:
+            sys.exit(f"Aufruf: python scout.py betrieb {args.aktion} {'KENNUNG' if 'sperren' in args.aktion else 'NAME'}")
+        if args.aktion == "zugang":
+            betrieb.Zugaenge(p).setzen(args.name, _passwort_abfragen(args.name, betrieb.MIN_PASSWORT), KOMMANDOZEILE)
+            print(f"Zugang „{args.name}“ zur Betreiber-Verwaltung gesetzt")
+        elif args.aktion == "zugang-loeschen":
+            betrieb.Zugaenge(p).loeschen(args.name, KOMMANDOZEILE)
+            print(f"Zugang „{args.name}“ gelöscht")
+        else:
+            von, nach = (AKTIV, GESPERRT) if args.aktion == "sperren" else (GESPERRT, AKTIV)
+            p.wechseln(args.name, von, nach, KOMMANDOZEILE)
+            print(f"Kunde „{args.name}“ " + ("gesperrt: nur noch lesen" if nach == GESPERRT else "entsperrt"))
+    except (betrieb.BetriebFehler, ValueError) as e:
+        sys.exit(f"Betrieb: {e}")
+    except OSError as e:
+        sys.exit(f"Port belegt oder nicht verfügbar: {e}")
+
+
 def cmd_eingang(cfg, args):
     """Gemeinsames Plattform-Postfach (P8a-01): Eingangsadresse je Mandant anzeigen bzw. neu erzeugen, Mails abholen und zustellen."""
     import imaplib
@@ -578,9 +609,13 @@ def cmd_kontomail(cfg, args):
 
 def _postfach_einlesen(cfg, kennungen: list[str], fehler: list[str]) -> dict:
     """Zugestellte Mails je Mandant mit dem bestehenden Mail-Import einlesen und bewerten; ein Mandant hält die anderen nicht auf."""
-    erg = {}
+    from wmscout.plattform import GESPERRT
+    erg, kunden = {}, Plattform(cfg, BASIS).kunden()
     for k in kennungen:
         try:
+            if kunden.get(k, {}).get("status") == GESPERRT:
+                erg[k] = "Kunde gesperrt – Mails bleiben liegen"
+                continue
             m = mandanten.mandant_cfg(cfg, BASIS, k)
             try:
                 eingang_pruefen(m, "email")
@@ -671,11 +706,11 @@ def _neues_passwort(name: str) -> str:
     return _passwort_abfragen(name)
 
 
-def _passwort_abfragen(name: str) -> str:
+def _passwort_abfragen(name: str, mindestens: int = 8) -> str:
     import getpass
     while True:
-        pw = getpass.getpass(f"Passwort für {name} (mind. 8 Zeichen): ")
-        if len(pw) < 8:
+        pw = getpass.getpass(f"Passwort für {name} (mind. {mindestens} Zeichen): ")
+        if len(pw) < mindestens:
             print("Zu kurz.")
         elif pw != getpass.getpass("Wiederholen: "):
             print("Stimmt nicht überein.")
@@ -1049,6 +1084,10 @@ def main():
     km.add_argument("--an", help="nur test: Empfängeradresse")
     pl = sub.add_parser("plattform", help="öffentliche Registrierung neuer Kunden starten (config.yaml → plattform)")
     pl.add_argument("--port", type=int, help="Standard: config.yaml → plattform → port (8775)")
+    bt = sub.add_parser("betrieb", help="Betreiber-Verwaltung: starten, Zugänge, Kunden sperren/entsperren, Protokoll")
+    bt.add_argument("aktion", nargs="?", default="start", choices=["start", "zugang", "zugang-loeschen", "sperren", "entsperren", "protokoll"])
+    bt.add_argument("name", nargs="?", help="Name des Zugangs bzw. Kennung des Kunden")
+    bt.add_argument("--port", type=int, help="nur start; Standard: config.yaml → betrieb → port (8785)")
     rg = sub.add_parser("registrierung", help="Registrierungen neuer Kunden ansehen, freischalten, ablehnen")
     rg.add_argument("aktion", choices=["liste", "freigeben", "ablehnen"])
     rg.add_argument("nr", nargs="?", type=int)
@@ -1089,13 +1128,15 @@ def main():
 
     cfg = lade_config(args.config)
     try:
-        if (args.cmd in ("mandant", "eingang", "kontomail", "plattform", "registrierung") or (args.cmd == "app" and args.mandanten)
+        if (args.cmd in ("mandant", "eingang", "kontomail", "plattform", "registrierung", "betrieb") or (args.cmd == "app" and args.mandanten)
                 or (args.cmd in ("datenschutz", "sichern") and args.alle_mandanten)):
             logging_einrichten(cfg)
             if args.cmd == "mandant":
                 return cmd_mandant(cfg, args)
             if args.cmd == "plattform":
                 return cmd_plattform(cfg, args)
+            if args.cmd == "betrieb":
+                return cmd_betrieb(cfg, args)
             if args.cmd == "registrierung":
                 return cmd_registrierung(cfg, args)
             if args.cmd == "eingang":
