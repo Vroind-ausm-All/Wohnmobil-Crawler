@@ -8,6 +8,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import os
 import re
 import shutil
 import sqlite3
@@ -207,6 +208,13 @@ def test_loeschen_entfernt_alles_und_nur_diesen_kunden(app, srv, grund, tmp_path
     leben = Lebenszyklus(p, heute)
     leben.tag = heute.tag = date.today()
     beenden(leben, heute, "eins")
+    if os.name == "nt":                                                                                 # offene Datenbank: erst App beenden, dann wiederholen
+        with pytest.raises(LebenszyklusFehler, match="wiederholen"):
+            leben.loeschen("eins", "Chef")
+        assert p.bedienter_mandant("eins.scout.example.de") is None and p.kunde("eins")["geloescht_am"] is None
+        kontext = app.mandanten["eins"][0]
+        kontext.audit.con.close()
+        kontext.db.con.close()
     assert leben.loeschen("eins", "Chef")["mail"] is True
     assert not (p.wurzel / "eins").exists() and not list(p.wurzel.glob("_geloescht*")) and (p.wurzel / "firma-a" / "mandant.yaml").exists()
     assert c("GET", "/api/ich")[0] in (400, 403, 404, 421) and p.bedienter_mandant("eins.scout.example.de") is None and "eins" not in p.hostnamen()

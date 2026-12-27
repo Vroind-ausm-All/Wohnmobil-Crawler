@@ -18,8 +18,7 @@ Wert „–“.
   ohne Ankaufsvorgang; H4 ein Export vor der Nur-Lesen-Zeit hob sie auf; M1 Rücknahme während der Wartung; M2 Passwort-Mails überlebten die
   Löschung; N1/N2 Rückfragen in der Betreiber-Seite. M3 nicht im Code gelöst: Eine laufende App hält die gelöschte Datenbank bis zum Neustart
   offen – Oberfläche, Kommandozeile und Doku weisen darauf hin. Kein zweiter QA-Durchgang.
-- **Nicht geprüft:** Timer auf einem Server, echter Mailversand, sehr große Exporte und langsame Leitungen hinter Caddy, Löschen bei laufender App
-  unter Windows, rechtliche Richtigkeit von Auskunft und Fristen, Windows (CI).
+- **Nicht geprüft:** Timer auf einem Server, echter Mailversand, sehr große Exporte und langsame Leitungen hinter Caddy, rechtliche Richtigkeit von Auskunft und Fristen, Windows (CI).
 
 ---
 

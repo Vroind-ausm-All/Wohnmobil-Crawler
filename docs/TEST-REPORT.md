@@ -13,8 +13,8 @@ Nur tatsächlich ausgeführte Prüfungen. Nicht Ausgeführtes steht unter „nic
 | Klicktest in Chromium, 1200 und 375 px, nach den QA-Korrekturen (Verbrauch, Export-Download, Kündigen und Zurücknehmen, Auskunft, Tarif, Überfällig, Löschen) | in Ordnung, keine Überbreite |
 | `ruff check .` | grün |
 | QA-Review (qa-security-reviewer) | Freigabe mit Auflagen; H1–H4, M1, M2, N1, N2 behoben, M3 dokumentiert; Korrekturen nicht erneut durch QA geprüft |
-| Timer auf einem Server, echter Mailversand, große Exporte, Löschen bei laufender App unter Windows | **nicht geprüft** |
-| Windows | **nicht geprüft** (CI nach dem Push) |
+| Timer auf einem Server, echter Mailversand, große Exporte | **nicht geprüft** |
+| Windows (CI) | erster Lauf: 1 Fehler, 3137 passed. Bei laufender App verweigert Windows das Löschen der offenen Datenbank (wie dokumentiert: App beenden, wiederholen); der Test prüft jetzt diesen Ablauf |
 
 ---
 
