@@ -10,7 +10,7 @@ from datetime import datetime
 
 from .firmeneinstellungen import ASSISTENT
 
-SCHRITTE = ("Firmendaten", "Standort", "Eingang", "Team")
+SCHRITTE = ("Firma", "Standort", "Eingang", "Team")
 FELDER = {1: ("anschreiben.firma", "anschreiben.ansprechpartner", "anschreiben.telefon"), 2: ("anschreiben.plz", "anschreiben.ort")}
 STAENDE = ("offen", "spaeter", "fertig")
 
@@ -35,7 +35,9 @@ def merke(db, schritt, stand, nutzer_id: int | None) -> dict:
         schritt = bisher["schritt"]
     if type(schritt) is not int or not 1 <= schritt <= len(SCHRITTE) or stand not in STAENDE:
         raise ValueError("Unbekannter Schritt")
-    neu = {"schritt": schritt, "stand": "fertig" if bisher["stand"] == "fertig" else stand}
+    if bisher["stand"] == "fertig" or (bisher["stand"] == "spaeter" and stand == "offen"):
+        stand = bisher["stand"]                            # auch wer nach „Später“ noch einen Schritt weitergeht, wird nicht wieder umgeleitet
+    neu = {"schritt": schritt, "stand": stand}
     with db.transaktion():
         db.con.execute("INSERT INTO einstellungen (schluessel, wert, geaendert_am, geaendert_von) VALUES (?,?,?,?) ON CONFLICT(schluessel) DO UPDATE "
                        "SET wert=excluded.wert, geaendert_am=excluded.geaendert_am, geaendert_von=excluded.geaendert_von",
@@ -44,18 +46,21 @@ def merke(db, schritt, stand, nutzer_id: int | None) -> dict:
 
 
 def offen(cfg: dict, con) -> str | None:
-    """„start“: beim Öffnen der App zeigen; „hinweis“: verschoben, nur ein Hinweis; ``None``: nichts zu tun. Nur für Mandanten: Der eigene
-    Betrieb pflegt config.yaml und findet den Assistenten unter „Einstellungen“."""
+    """„start“: beim Öffnen der App zeigen, solange Kontaktdaten fehlen; „hinweis“: nur daran erinnern; ``None``: nichts zu tun. Nur für
+    Mandanten: Der eigene Betrieb pflegt config.yaml und findet den Assistenten unter „Einstellungen“."""
     if not cfg.get("mandant"):
         return None
-    stand = lies(con)
-    if stand is None:
-        a = cfg["anschreiben"]
-        return None if all(a.get(x) for x in ("firma", "ansprechpartner", "telefon", "plz", "ort")) else "start"
-    return {"offen": "start", "spaeter": "hinweis"}.get(stand["stand"])
+    stand, vollstaendig = (lies(con) or {"stand": None})["stand"], all(_angaben(cfg))
+    if stand == "fertig" or (stand is None and vollstaendig):
+        return None
+    return "hinweis" if vollstaendig or stand == "spaeter" else "start"
+
+
+def _angaben(cfg: dict) -> list[bool]:
+    a = cfg["anschreiben"]
+    return [all(a.get(s.split(".")[1]) for s in felder) for felder in FELDER.values()]
 
 
 def erledigt(cfg: dict, adresse: str | None, nutzer: list[dict]) -> list[bool]:
     """Je Schritt, ob die Angaben da sind – unabhängig davon, auf welchem Weg sie gemacht wurden."""
-    a = cfg["anschreiben"]
-    return [all(a.get(s.split(".")[1]) for s in FELDER[1]), all(a.get(s.split(".")[1]) for s in FELDER[2]), bool(adresse), len(nutzer) > 1]
+    return [*_angaben(cfg), bool(adresse), sum(bool(n["aktiv"]) for n in nutzer) > 1]

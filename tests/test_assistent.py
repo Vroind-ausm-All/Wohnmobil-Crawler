@@ -40,7 +40,7 @@ def oeffne(c, pfad, modus="navigate", accept="*/*"):
 
 
 def test_erster_login_bis_fertig(k, anna):
-    assert oeffne(anna, "/") == oeffne(anna, "/m") == (303, "/einrichtung")
+    assert oeffne(anna, "/") == (303, "/einrichtung?von=liste") and oeffne(anna, "/m") == (303, "/einrichtung?von=m")
     assert oeffne(anna, "/m", "cors") == oeffne(anna, "/m", None) == (200, None)                         # Service Worker legt /m ab: nie den Assistenten
     assert oeffne(anna, "/m", None, "text/html,*/*;q=0.8")[0] == 303 and oeffne(anna, "/m", "cors", "text/html")[0] == 200
     seite = anna("GET", "/einrichtung")[1]
@@ -51,6 +51,7 @@ def test_erster_login_bis_fertig(k, anna):
     assert "Ihr Standort" in anna("GET", "/einrichtung")[1] and oeffne(anna, "/")[0] == 303              # Browser geschlossen: hier geht es weiter
     assert anna("POST", "/api/einstellungen", {"werte": ORT})[0] == 200
     anna("POST", URL, {"schritt": 3, "stand": "offen"})
+    k.cfg["postfach"]["adresse"] = "eingang@example.de"
     seite = anna("GET", "/einrichtung")[1]
     assert "Suchagent anlegen" in seite and seite.count("✓") == 3                                        # Firma, Standort, Team (Mia)
     assert "Mia" in anna("GET", "/einrichtung?schritt=4")[1]
@@ -65,7 +66,9 @@ def test_spaeter_und_fortsetzen(k, anna):
     anna("POST", URL, {"schritt": 3, "stand": "spaeter"})
     assert oeffne(anna, "/") == (200, None) and 'href="/einrichtung">Einrichtung fortsetzen' in anna("GET", "/")[1]
     assert anna("GET", "/api/ich")[1]["einrichtung"] is True and "Inserate per Mail empfangen" in anna("GET", "/einrichtung")[1]
-    assert anna("POST", URL, {"stand": "fertig"})[1] == {"ok": True, "schritt": 3, "stand": "fertig"}
+    anna("POST", URL, {"schritt": 4, "stand": "offen"})                                                  # noch einen Schritt weiter, dann weg
+    assert oeffne(anna, "/") == (200, None) and "Ihr Team" in anna("GET", "/einrichtung")[1]
+    assert anna("POST", URL, {"schritt": 3, "stand": "fertig"})[1] == {"ok": True, "schritt": 3, "stand": "fertig"}
 
 
 def test_nur_inhaber_und_csrf(k, mserver, anna):
@@ -73,6 +76,9 @@ def test_nur_inhaber_und_csrf(k, mserver, anna):
     assert oeffne(mia, "/") == (200, None) and mia("GET", "/api/ich")[1]["einrichtung"] is False and "einrichtung-offen" not in mia("GET", "/")[1]
     assert mia("GET", "/einrichtung")[0] == mia("POST", URL, {"schritt": 1, "stand": "fertig"})[0] == 403
     assert Client(mserver.server_address[1], host="a.test")("POST", URL, {"stand": "fertig"})[0] == 401
+    k.team.nutzer_anlegen("Stand", "sicher1234", "haendler", standort_id=k.haendler.standort_anlegen("S", "70173", "Stuttgart"))
+    stand = Client(mserver.server_address[1], host="a.test").anmelden("Stand")
+    assert stand("GET", "/einrichtung")[0] == stand("POST", URL, {"stand": "fertig"})[0] == 403 and oeffne(stand, "/m") == (303, "/haendler")
     anna.csrf = "falsch"
     assert anna("POST", URL, {"stand": "fertig"})[0] == 403 and assistent.lies(k.db.con) is None
 
@@ -86,6 +92,25 @@ def test_unbekannte_angaben(k, anna, daten):
 def test_vollstaendiger_mandant_wird_nicht_aufgehalten(k, anna):
     k.firma.speichere({**FIRMA, **ORT}, None)
     assert oeffne(anna, "/") == (200, None) and "einrichtung-offen" not in anna("GET", "/")[1]
+    anna("POST", URL, {"schritt": 2, "stand": "offen"})                                                  # freiwillig geöffnet und verlassen (QA M1)
+    k.team.nutzer_anlegen("Otto", "sicher1234", "inhaber")
+    assert oeffne(anna, "/")[0] == oeffne(Client(anna.port, host="a.test").anmelden("Otto"), "/m")[0] == 200
+
+
+def test_fehler_im_eingang_ist_keine_sackgasse(k, anna, monkeypatch):
+    def kaputt(*a):
+        raise OSError("Platte")
+    monkeypatch.setattr("wmscout.web.api.postfach.suffix_lesen", kaputt)
+    monkeypatch.setattr("wmscout.web.api.einrichtung.nicht_erkannte_mails", kaputt)
+    for n in "1234":
+        assert anna("GET", f"/einrichtung?schritt={n}")[0] == 200
+    seite = anna("GET", "/einrichtung?schritt=3")[1]
+    assert "noch nicht freigeschaltet" in seite and "config.yaml" not in seite
+
+
+def test_team_zaehlt_nur_aktive(k):
+    assert assistent.erledigt(k.cfg, None, [{"aktiv": 1}, {"aktiv": 0}])[3] is False
+    assert assistent.erledigt(k.cfg, "a@b.de", [{"aktiv": 1}] * 2)[2:] == [True, True]
 
 
 def test_eigener_betrieb_ohne_mandant(server, team, cfg):

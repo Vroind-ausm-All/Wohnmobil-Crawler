@@ -597,7 +597,7 @@ class Anfrage:
         if self.nutzer.get("rolle") == HAENDLER and p in ("/", "/m"):
             return self.weiterleiten("/haendler")
         if p in ("/", "/m") and self.seite_geoeffnet() and self.einrichtung_offen() == "start":
-            return self.weiterleiten("/einrichtung")       # nur beim Öffnen im Browser, nicht wenn der Service Worker /m ablegt
+            return self.weiterleiten("/einrichtung?von=" + ("m" if p == "/m" else "liste"))   # nicht, wenn der Service Worker /m ablegt
         if p == "/":
             zeilen = k.zeilen()
             team = self.team_uebersicht() if self.team_aktiv else None
@@ -1210,7 +1210,7 @@ class Anfrage:
                  (self.nutzer or {}).get("name") or "Einzelplatz")
         return {"adresse": adresse, "neu": neu}
 
-    # ----- Händlerportal (Phase C)
+    # ----- Einrichtungsassistent und Einstellungen (P8b-05/-06, ADR-077, ADR-078)
     def seite_geoeffnet(self) -> bool:
         """Öffnet ein Mensch die Seite? Ohne HTTPS und in älteren Browsern fehlt Sec-Fetch-Mode; dann zählt, dass eine HTML-Seite verlangt wird."""
         modus = self.h.headers.get("Sec-Fetch-Mode")
@@ -1223,12 +1223,27 @@ class Anfrage:
         k, wunsch = self.k, (self.query.get("schritt") or [""])[0]
         stand = assistent.lies(k.db.con) or {"schritt": 1, "stand": "offen"}
         schritt = int(wunsch) if wunsch in ("1", "2", "3", "4") else (1 if stand["stand"] == "fertig" else stand["schritt"])
-        eingang, nutzer = self.eingang_daten(), k.team.nutzer_liste(nur_aktive=False)
+        eingang, nutzer = self.einrichtung_eingang(), k.team.nutzer_liste(nur_aktive=False)
+        erledigt = assistent.erledigt(k.cfg, eingang["adresse"], nutzer)
         alle = {f["schluessel"]: f for g in k.firma.uebersicht() for f in g["felder"]}
         return k.env.get_template("einrichtung.html").render(
             firma=k.cfg["anschreiben"]["firma"], token=k.token, schritt=schritt, schritte=assistent.SCHRITTE, m=eingang, nutzer=nutzer, rollen=ROLLEN,
             felder=[alle[s] for s in assistent.FELDER.get(schritt, ())], mailversand=k.kontomail.aktiv,
-            erledigt=assistent.erledigt(k.cfg, eingang["adresse"], nutzer))
+            erledigt=erledigt, fehlt=[assistent.SCHRITTE[i] for i in (0, 1) if not erledigt[i]])
+
+    def einrichtung_eingang(self) -> dict:
+        """Nur Adresse und Zustand, ohne Mail-Ablage und Laufprotokoll. Fehler werden zum Hinweis: Wer hierher umgeleitet wurde, muss durchkommen."""
+        erg = {"adresse": None, "bereit": False, "postfach_aktiv": False, "anleitungen": einrichtung.ANLEITUNGEN,
+               "weiterleitung": einrichtung.WEITERLEITUNG, "datenschutz": einrichtung.HINWEIS_DATENSCHUTZ}
+        try:
+            kennung, ordner, e = self._eingang_ort()
+            suffix = postfach.suffix_lesen(ordner)
+            erg.update(adresse=postfach.adresse(e, kennung, suffix) if suffix else None, bereit=True, postfach_aktiv=e.aktiv)
+        except Antwort:
+            pass                                           # noch nicht eingerichtet
+        except (ValueError, OSError) as ex:
+            log.error("Einrichtung: Eingangsadresse nicht lesbar (%s)", type(ex).__name__)
+        return erg
 
     def einstellungen_speichern(self, werte) -> dict:
         k = self.k
@@ -1245,6 +1260,7 @@ class Anfrage:
             k.live.melde("suchlauf")                       # offene Seiten laden Liste und Bewertung neu
         return {"ok": True, "geaendert": geaendert}
 
+    # ----- Händlerportal (Phase C)
     def nur_inhaber(self):
         if self.nutzer.get("rolle") != "inhaber":
             raise Antwort(403, "Nur für den Inhaber", grund="recht")

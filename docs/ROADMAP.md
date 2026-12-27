@@ -302,8 +302,8 @@ Klarna, Überweisung; F19 später; F20 Freischaltung durch den Betreiber; F21 Er
 | P8b-02 | P1 | `plattform.sqlite` + Mandanten zur Laufzeit (kein Neustart), Übernahme bestehender Mandanten per Migration | scout-data-engineer | – | DONE (PR #72, ADR-074) |
 | P8b-03 | P1 | Registrierung mit E-Mail-Bestätigung, Zustimmung (versioniert), Freigabe-Modus, Spamschutz | scout-ui-engineer, qa-security-reviewer | P8b-01/02, F16, F20 | DONE (PR #73, ADR-075) |
 | P8b-04 | P1 | Passwort vergessen per Mail (Hash, 1 h, einmalig, keine Kontoaufzählung) | scout-ui-engineer | P8b-01 | DONE (PR #74, ADR-076) |
-| P8b-05 | P1 | Einstellungen in der Oberfläche (Inhaber), Tabelle `einstellungen`, Schema v26 | scout-ui-engineer, scout-data-engineer | – | REVIEW (ADR-077) |
-| P8b-06 | P2 | Einrichtungsassistent beim ersten Login | scout-ui-engineer | P8b-05, P8a-02 | TODO |
+| P8b-05 | P1 | Einstellungen in der Oberfläche (Inhaber), Tabelle `einstellungen`, Schema v26 | scout-ui-engineer, scout-data-engineer | – | DONE (PR #75, ADR-077) |
+| P8b-06 | P2 | Einrichtungsassistent beim ersten Login | scout-ui-engineer | P8b-05, P8a-02 | REVIEW (ADR-078) |
 | P8b-07 | P1 | Betreiber-Verwaltung `/betrieb` ohne Einblick in Fachdaten, Freischalten/Sperren | scout-ui-engineer, qa-security-reviewer | P8b-02 | TODO |
 | P8b-08 | P1 | Kündigung, Datenexport je Mandant, Auskunft nach Art. 15 | scout-data-engineer | P8b-02 | TODO |
 | P8c-01 | P2 | Tarife und Kontingente, Verbrauchsanzeige, weiche/harte Grenzen | acquisition-analyst | P8b-02, F19 | TODO |

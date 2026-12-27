@@ -4,6 +4,20 @@ Nur tatsächlich ausgeführte Prüfungen. Nicht Ausgeführtes steht unter „nic
 
 ---
 
+## P8b-06 – Einrichtungsassistent (27.12.2026) · REVIEW
+
+| Prüfung | Ergebnis |
+|---|---|
+| Vollsuite (Linux, Python 3.13), nach den QA-Korrekturen, in drei parallelen Teilen | 3066 passed (1083 + 1027 + 956) |
+| `tests/test_assistent.py` (ganzer Weg, Später/Fortsetzen, Rechte, CSRF, Service Worker, weitere Inhaber, Fehler im Eingang, eigener Betrieb) | 17 passed (in Vollsuite) |
+| Klicktest in Chromium, 1200 und 375 px, nach den QA-Korrekturen (alle Schritte, Eingabefehler, Später/Fortsetzen, zwei Einladungen, Rückfragen) | in Ordnung, keine Überbreite; Konsole nur das erwartete 400 bei leerem Pflichtfeld |
+| `ruff check .` | grün |
+| QA-Review (qa-security-reviewer) | Freigabe mit Auflagen; M1–M4, N1–N7 behoben, Korrekturen nicht erneut durch QA geprüft |
+| Screenreader, Safari/iOS, Firefox, installierte App | **nicht geprüft** |
+| Windows | **nicht geprüft** (CI nach dem Push) |
+
+---
+
 ## P8b-05 – Einstellungen in der Oberfläche (27.12.2026) · REVIEW
 
 | Prüfung | Ergebnis |

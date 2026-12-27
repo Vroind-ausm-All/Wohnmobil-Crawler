@@ -38,16 +38,18 @@ main{max-width:640px;margin:0 auto;padding:16px}
   {% elif schritt == 3 %}
   <h2>Inserate per Mail empfangen</h2>
   <p>Legen Sie bei den Börsen Suchagenten an und leiten Sie deren Mails an Ihre persönliche Adresse weiter. Neue Inserate erscheinen dann in Ihrer Ankaufsliste.</p>
-  {% if m.hinweis %}<p class="karte">{{ m.hinweis }}</p>
+  {% if not m.bereit %}<p class="karte">Der Mail-Eingang ist noch nicht freigeschaltet. Gehen Sie einfach weiter; Adresse und Anleitung finden Sie später unter „Eingang“.</p>
   {% elif m.adresse %}
   <p class="link" id="adresse">{{ m.adresse }}</p>
   <button class="knopf klein" type="button" data-kopieren="adresse">Adresse kopieren</button>
   {% if not m.postfach_aktiv %}<p class="leise">Das Postfach ist noch ausgeschaltet. Mails werden abgeholt, sobald der Betreiber es einschaltet.</p>{% endif %}
   {% else %}<button class="knopf" type="button" id="adresse-anlegen">Eingangsadresse anlegen</button>{% endif %}
+  {% if m.bereit %}
   <h3>So geht es</h3>
   {% for a in m.anleitungen %}<details class="karte"><summary>{{ a.name }}: Suchagent anlegen</summary><ol>{% for s in a.schritte %}<li>{{ s }}</li>{% endfor %}</ol></details>{% endfor %}
   {% for a in m.weiterleitung %}<details class="karte"><summary>Weiterleitung: {{ a.name }}</summary><ol>{% for s in a.schritte %}<li>{{ s }}</li>{% endfor %}</ol></details>{% endfor %}
   <p class="leise">{{ m.datenschutz }} Die Anleitung finden Sie später unter „Eingang“.</p>
+  {% endif %}
   {% else %}
   <h2>Ihr Team</h2>
   {% if nutzer %}
@@ -60,12 +62,13 @@ main{max-width:640px;margin:0 auto;padding:16px}
     <p><button class="knopf" type="submit">Einladungslink erstellen</button></p>
     <p class="fehler" data-fehler role="alert"></p>
   </form>
-  <div id="einladung" class="karte" hidden>
-    <p>Link für <b data-name></b>, 7 Tage und nur einmal gültig. Er wird nur jetzt angezeigt:</p>
-    <p class="link" id="link"></p>
-    <button class="knopf klein" type="button" data-kopieren="link">Link kopieren</button>
-    <p class="ok" data-mail role="status"></p><p class="fehler" data-hinweise></p>
-  </div>
+  <div id="einladungen"></div>
+  <template id="einladung"><div class="karte" tabindex="-1">
+    <p>Link für <b data-name></b>, 7 Tage und nur einmal gültig. Er wird nur jetzt angezeigt; unter „Zugänge“ können Sie jederzeit neu einladen.</p>
+    <p class="link" data-link></p>
+    <button class="knopf klein" type="button">Link kopieren</button>
+    <p class="ok" data-mail></p><p class="fehler" data-hinweise></p>
+  </div></template>
   {% else %}<p>Es gibt noch keine Zugänge. Den ersten legen Sie unter <a href="/zugaenge">Zugänge</a> an; danach ist für die App eine Anmeldung nötig.</p>{% endif %}
   {% endif %}
 
@@ -90,18 +93,39 @@ main{max-width:640px;margin:0 auto;padding:16px}
       });
     });
   }
+  // Zurück dorthin, wo die App geöffnet wurde (samt Direktlink in der Handy-App)
+  var von = /[?&]von=(m|liste)\b/.exec(location.search), offeneLinks = 0;
+  try { if(von) sessionStorage.setItem('einrichtung-ziel', (von[1] === 'm' ? '/m' : '/') + location.hash); } catch(e) {}
+  function zurApp(){
+    var ziel = '/';
+    try { ziel = sessionStorage.getItem('einrichtung-ziel') || '/'; sessionStorage.removeItem('einrichtung-ziel'); } catch(e) {}
+    location.href = /^\/m?(#.*)?$/.test(ziel) ? ziel : '/';
+  }
+  function geaendert(){ return [].some.call(document.querySelectorAll('#angaben input'), function(i){ return i.value !== i.defaultValue; }); }
+  function verlassen(){
+    if(geaendert() && !confirm('Ihre Eingaben auf dieser Seite sind noch nicht gespeichert. Trotzdem fortfahren?')) return false;
+    if(offeneLinks && !confirm('Ein Einladungslink ist noch nicht kopiert und wird danach nicht mehr angezeigt. Trotzdem fortfahren?')) return false;
+    offeneLinks = 0; return true;
+  }
+  window.onbeforeunload = function(e){ if(offeneLinks){ e.preventDefault(); return ''; } };
   function zeige(e){ meldung.textContent = e.message; }
   function weiter(){
     var letzter = SCHRITT === {{ schritte|length }};
     return api('/api/einrichtung', letzter ? {schritt: SCHRITT, stand: 'fertig'} : {schritt: SCHRITT + 1, stand: 'offen'})
-      .then(function(){ location.href = letzter ? '/' : '/einrichtung?schritt=' + (SCHRITT + 1); });
+      .then(function(){ if(letzter) zurApp(); else location.href = '/einrichtung?schritt=' + (SCHRITT + 1); });
   }
-  document.querySelectorAll('[data-weiter]').forEach(function(b){ b.onclick = function(){ weiter().catch(zeige); }; });
-  document.getElementById('spaeter').onclick = function(){ api('/api/einrichtung', {schritt: SCHRITT, stand: 'spaeter'}).then(function(){ location.href = '/'; }, zeige); };
-  document.querySelectorAll('[data-kopieren]').forEach(function(b){ b.onclick = function(){
-    var t = document.getElementById(b.dataset.kopieren).textContent.trim();
-    (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function(){ b.textContent = 'Kopiert'; }, function(){ meldung.textContent = 'Bitte den Text markieren und kopieren.'; });
+  document.querySelectorAll('[data-weiter]').forEach(function(b){ b.onclick = function(){
+    var fehlt = {{ fehlt|tojson }};
+    if(!verlassen()) return;
+    if(SCHRITT === {{ schritte|length }} && fehlt.length && !confirm('Noch unvollständig: ' + fehlt.join(', ') + '. Die Angaben fehlen dann in Ihren Anschreiben. Trotzdem abschließen?')) return;
+    weiter().catch(zeige);
   }; });
+  document.getElementById('spaeter').onclick = function(){ if(verlassen()) api('/api/einrichtung', {schritt: SCHRITT, stand: 'spaeter'}).then(zurApp, zeige); };
+  function kopierknopf(b, quelle, danach){ b.onclick = function(){
+    (navigator.clipboard ? navigator.clipboard.writeText(quelle.textContent.trim()) : Promise.reject()).then(function(){ b.textContent = 'Kopiert'; danach(); },
+      function(){ getSelection().selectAllChildren(quelle); meldung.textContent = 'Bitte den markierten Text kopieren.'; danach(); });
+  }; }
+  document.querySelectorAll('[data-kopieren]').forEach(function(b){ kopierknopf(b, document.getElementById(b.dataset.kopieren), function(){}); });
   var f = document.getElementById('angaben');
   if(f) f.onsubmit = function(e){
     e.preventDefault(); meldung.textContent = ''; var werte = {};
@@ -122,14 +146,15 @@ main{max-width:640px;margin:0 auto;padding:16px}
   function einladen(erneut){
     var fehler = ein.querySelector('[data-fehler]'), knopf = ein.querySelector('button'); fehler.textContent = ''; knopf.disabled = true;
     api('/api/nutzer/einladen', {name: ein.elements.name.value, rolle: ein.rolle.value, telefon: '', email: ein.email ? ein.email.value : '', erneut: erneut}).then(function(d){
-      var box = document.getElementById('einladung'); knopf.disabled = false;
-      box.querySelector('[data-name]').textContent = d.name; document.getElementById('link').textContent = d.link;
-      box.querySelector('[data-kopieren]').textContent = 'Link kopieren';
+      var box = document.getElementById('einladung').content.firstElementChild.cloneNode(true), kopiert = d.mail_eingereiht; knopf.disabled = false;
+      box.querySelector('[data-name]').textContent = d.name; box.querySelector('[data-link]').textContent = d.link;
+      if(!kopiert) offeneLinks++;
+      kopierknopf(box.querySelector('button'), box.querySelector('[data-link]'), function(){ if(!kopiert){ kopiert = true; offeneLinks = Math.max(0, offeneLinks - 1); } });
       box.querySelector('[data-mail]').textContent = d.mail_eingereiht ? 'Die Einladung wird per Mail verschickt. Kommt sie nicht an, den Link selbst weitergeben.' : '';
       box.querySelector('[data-hinweise]').textContent = d.hinweise.join(' ');
-      box.hidden = false;
+      document.getElementById('einladungen').appendChild(box);
       if(!erneut){ var li = document.createElement('li'); li.textContent = d.name + ' (eingeladen)'; document.getElementById('team').appendChild(li); }
-      ein.reset(); box.scrollIntoView({block:'nearest'});
+      ein.reset(); box.focus();
     }, function(err){
       knopf.disabled = false;
       if(err.status === 409 && err.daten && err.daten.vorhanden && !erneut && confirm(err.message)) return einladen(true);

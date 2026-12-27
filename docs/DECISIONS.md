@@ -1784,3 +1784,20 @@ Format: Kontext · Entscheidung · Alternativen · Folgen. Status: **gilt**, **v
 * **Folgen / offen:** Ohne eigene Postleitzahl berechnet ein Mandant keine Entfernungen; der Einrichtungsassistent (P8b-06) fragt sie ab.
   Der Inhaber verantwortet den Inhalt eigener Texte; der Hinweis auf den gewerblichen Ankäufer wird empfohlen, nicht
   erzwungen. Versandt wird weiterhin nichts automatisch.
+
+## ADR-078 – Einrichtungsassistent ohne eigene Datenhaltung · angenommen (27.12.2026)
+
+* **Kontext:** P8b-06 (ADR-070). Neue Kunden sahen nach dem ersten Login eine leere Ankaufsliste. Seit P8b-05 erben Mandanten auch keine
+  Kontakt- und Standortdaten mehr.
+* **Entscheidung:**
+  1. **Der Assistent nutzt die vorhandenen Wege** (Einstellungen, Eingangsadresse, Einladung) mit denselben Prüfungen, Rechten und
+     Audit-Einträgen. Ob ein Schritt erledigt ist, ergibt sich aus den Daten, nicht aus einem Häkchen.
+  2. **Gemerkt werden nur Schritt und Stand** (`offen`, `spaeter`, `fertig`) je Firma als Eintrag in `einstellungen`; dafür ist keine
+     Migration nötig. Einmal abgeschlossen bleibt abgeschlossen. Nach „Später fortsetzen“ und bei vollständigen Kontaktdaten erinnert nur
+     ein Hinweis (QA M1).
+  3. **Er öffnet sich von selbst nur bei Mandanten**, deren Inhaber sich anmeldet, solange Angaben fehlen – also auch bei bestehenden Kunden
+     nach dem Update auf P8b-05. Der eigene Betrieb ohne Mandanten findet ihn unter „Einstellungen“.
+  4. **Umgeleitet wird nur, wenn jemand die Seite öffnet**, nicht bei Abrufen des Service Workers: Sonst läge der Assistent als Handy-App im
+     Speicher des Geräts. Nach dem Assistenten geht es dorthin zurück, wo die App geöffnet wurde.
+  5. **Kein Fehler im Eingang darf den Weg in die App versperren:** Die Seite liest nur die Adresse, nicht die Mail-Ablage (QA M4).
+* **Folgen / offen:** Suchprofile und Bewertung fragt der Assistent nicht ab; die Grundwerte gelten, bis der Inhaber sie ändert.
