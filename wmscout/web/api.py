@@ -15,6 +15,7 @@ import json
 import logging
 import mimetypes
 import re
+import shutil
 import sqlite3
 import threading
 import time
@@ -31,7 +32,10 @@ from ..verkauf import Eingabefehler, VerkaufSpeicher
 from ..haendler import STANDORT_STATUS, HaendlerSpeicher
 from ..auktion import STANDARD as MINDESTPREIS_STANDARD
 from ..auktion import AuktionSpeicher, AuktionsFehler
-from .. import aufbewahrung, bewertungsverlauf, datenrechte, feldbestaetigungen
+from .. import aufbewahrung, auskunft, bewertungsverlauf, datenrechte, export, feldbestaetigungen
+from ..lebenszyklus import Kontingent, LebenszyklusFehler
+from ..mandanten import MandantenFehler
+from ..plattform import StatusKonflikt
 from ..schalter import EingangDeaktiviert, eingang_pruefen, pruefe_eingaenge
 from ..audit import AuditSpeicher, einordnen
 from ..nutzung import nutzung
@@ -183,6 +187,8 @@ class Kontext:
         self._dubletten: tuple[tuple, float, dict[str, list[str]]] | None = None
         self._vorschlaege: tuple[int, float, Ergebnis] | None = None
         self.whatsapp = WhatsAppCloud(cfg)
+        self.konto = None                                   # Vertrag im Mandantenbetrieb (``KundenKonto``, P8c-01/02)
+        self.export_laeuft = threading.Lock()
         self.env = Environment(loader=FileSystemLoader(str(basis / "vorlagen")), autoescape=True)
         self.env.filters["euro"] = euro
         self.env.filters["tsd"] = tsd
@@ -374,7 +380,11 @@ def _bild_bytes(daten_url: str) -> bytes:
 
 # Gesperrter Mandant (P8b-07): nur lesen. Erlaubt bleiben An- und Abmelden, das eigene Passwort, reine Vorschauen – und Löschpflichten nach DSGVO
 _TROTZ_SPERRE = re.compile(r"/api/(?:login|logout|passwort/(?:vergessen|neu)|einladung/pruefen|suche/vorschau|einstellungen/vorschau"
-                           r"|datenschutz/ausfuehren|verkaufsanfrage/[0-9]+/widerruf)")
+                           r"|datenschutz/ausfuehren|verkaufsanfrage/[0-9]+/widerruf|konto/kuendigen|konto/kuendigung-zurueck)")
+# Neuanlagen, die eine harte Grenze des Tarifs sperrt (P8c-01); laufende Vorgänge (Fotos, Abschluss, Dokumente) nie
+_NEUANLAGE = {"/api/nutzer/einladen": ("nutzer",), "/api/standorte": ("standorte",), "/api/verkaufsanfrage": ("verkaufsanfragen", "speicher_mb"),
+              "/api/besichtigung": ("speicher_mb",), "/api/import": ("speicher_mb",), "/api/import/mails": ("speicher_mb",),
+              "/api/import/text": ("speicher_mb",), "/api/import/datei": ("speicher_mb",)}
 
 
 # ---------------------------------------------------------------- Router
@@ -445,6 +455,19 @@ class Anfrage:
         if self.gesperrt and not _TROTZ_SPERRE.fullmatch(self.pfad):
             raise Antwort(403, "Ihr Zugang ist zurzeit gesperrt: Lesen ist möglich, Änderungen nicht. Bitte wenden Sie sich an den Anbieter.",
                           grund="gesperrt")
+
+    def pruefe_kontingent(self, daten: dict):
+        arten = _NEUANLAGE.get(self.pfad)
+        if not arten or self.k.konto is None:
+            return
+        if self.pfad == "/api/nutzer/einladen":
+            name = str(daten.get("name") or "").strip()[:60].lower()
+            if any(n["name"].lower() == name for n in self.k.team.nutzer_liste(auch_haendler=True)):
+                return                                       # vorhandenen Zugang erneut einladen
+        try:
+            self.k.konto.pruefe_neu(self.k.db.con, *arten)
+        except Kontingent as e:
+            raise Antwort(409, str(e), grund="kontingent") from e
 
     def ist_lokal(self) -> bool:
         """Wirklich dieser Rechner: Host-Kopf UND Absender Loopback UND keine Proxy-Kopfzeilen – ein Reverse-Proxy mit
@@ -600,6 +623,12 @@ class Anfrage:
                     firma=k.cfg["anschreiben"]["firma"], token=k.token, gruppen=gruppen, gespeichert="gespeichert" in self.query,
                     mail_aktiv=bool((k.cfg.get("email") or {}).get("aktiv")), whatsapp_aktiv=k.whatsapp.bereit))
             return self.json(200, {"gruppen": gruppen})
+        if p == "/konto":                                  # P8b-08, P8c-01/02: Vertrag, Verbrauch, Export, Auskunft
+            self.nur_inhaber()
+            return self.html(self.konto_seite())
+        if p == "/auskunft":
+            self.nur_inhaber()
+            return self.html(self.auskunft((self.query.get("suche") or [""])[0]))
         if p in ("/zugaenge", "/api/zugaenge"):            # F4: Zugänge einladen, Händlerzugänge der Plattformen – nur der Inhaber
             self.nur_inhaber()
             if p == "/zugaenge":
@@ -617,7 +646,8 @@ class Anfrage:
             zeilen = k.zeilen()
             team = self.team_uebersicht() if self.team_aktiv else None
             html, _ = render_html(k.cfg, zeilen, k.basis, fehler=k.suchlauf.stand["fehler"],
-                                  app={"token": k.token, "einrichtung": self.einrichtung_offen(), "gesperrt": self.gesperrt},
+                                  app={"token": k.token, "einrichtung": self.einrichtung_offen(), "gesperrt": self.gesperrt,
+                                       "konto": self.konto_hinweis()},
                                   team=team,
                                   anfragen=self.offene_anfragen())
             return self.html(html)
@@ -1278,6 +1308,55 @@ class Anfrage:
             k.live.melde("suchlauf")                       # offene Seiten laden Liste und Bewertung neu
         return {"ok": True, "geaendert": geaendert}
 
+    # ----- Vertrag und Daten (P8b-08, P8c-01/02, ADR-080)
+    def konto_hinweis(self) -> str | None:
+        """Vertrag und Verbrauch in der Ankaufsliste – nur für den Inhaber."""
+        if self.k.konto is None or self.nutzer.get("rolle") != "inhaber":
+            return None
+        voll = [v for v in self.k.konto.verbrauch(self.k.db.con) if v["stufe"]]
+        teile = [self.k.konto.hinweis(), ("Tarif: " + ", ".join(f"{v['titel']} {v['wert']} von {v['grenze']}" for v in voll) + ".") if voll else None]
+        return " ".join(t for t in teile if t) or None
+
+    def konto_seite(self) -> str:
+        k, extra = self.k, {}
+        if k.konto is not None:
+            leben = k.konto.leben
+            extra = {"stand": k.konto.stand(), "tarif": k.konto.tarif(), "verbrauch": k.konto.verbrauch(k.db.con), "hinweis": k.konto.hinweis(),
+                     "hart": leben.tarife["hart"], "fristen": leben.e, "fruehestens": leben.fruehestes_ende()}
+        return k.env.get_template("konto.html").render(firma=k.cfg["anschreiben"]["firma"], token=k.token, **extra)
+
+    def konto_aendern(self, daten: dict) -> dict:
+        self.nur_inhaber()
+        if self.k.konto is None:
+            raise Antwort(404, "nicht gefunden")
+        try:
+            if self.pfad.endswith("/kuendigen"):
+                if daten.get("bestaetigt") is not True or not isinstance(daten.get("ende"), str):
+                    raise Antwort(400, "Vertragsende und Bestätigung fehlen")
+                return {"ok": True, "ende": self.k.konto.kuendigen(daten["ende"])}
+            self.k.konto.kuendigung_zuruecknehmen()
+        except StatusKonflikt:
+            raise Antwort(409, "Der Vertrag hat sich inzwischen geändert – bitte die Seite neu laden") from None
+        except LebenszyklusFehler as e:
+            raise Antwort(400, str(e)) from e
+        except MandantenFehler as e:
+            log.error("Vertrag nicht geändert: %s", e)
+            raise Antwort(503, "Zurzeit nicht möglich – bitte später erneut versuchen") from e
+        return {"ok": True}
+
+    def auskunft(self, suche: str) -> str:
+        k = self.k
+        try:
+            art, kennung = auskunft.finde(k.db.con, suche[:500])
+        except LookupError as e:
+            raise Antwort(404, str(e)) from e
+        self.audit_objekt = f"{art}:{kennung}"
+        f = aufbewahrung.einstellungen(k.cfg)
+        a = auskunft.erstelle(k.db.con, art, kennung)
+        return k.env.get_template("auskunft.html").render(
+            a=a, firma=k.cfg["anschreiben"], stand=datetime.now().strftime("%d.%m.%Y"), monate=f[f"{a['frist']}_anonymisieren_nach_monaten"],
+            jahre=f["ankauf_aufbewahren_jahre"], zurueck="/anfragen" if art == "anfrage" else "/konto")
+
     # ----- Händlerportal (Phase C)
     def nur_inhaber(self):
         if self.nutzer.get("rolle") != "inhaber":
@@ -1739,6 +1818,8 @@ class Anfrage:
                 raise Antwort(404, str(fehler)) from fehler
             kid = k.deal.speichern(e, erg, anlass="gespeichert", anfrage_id=int(m.group(1)), standort_id=standort, nutzer_id=self.nutzer["id"])
             return self.json(200, {"id": kid})
+        if p in ("/api/konto/kuendigen", "/api/konto/kuendigung-zurueck"):
+            return self.json(200, self.konto_aendern(daten))
         if p == "/api/eingang/adresse":                    # P8a-02: Eingangsadresse anlegen (Team) bzw. neu erzeugen (nur Inhaber, alte wird ungültig)
             return self.json(200, self.eingang_adresse(daten))
         if p == "/api/datenschutz/ausfuehren":              # F10: fällige Daten anonymisieren/löschen (vorher Sicherung), nur der Inhaber
@@ -2471,6 +2552,8 @@ def bearbeite(handler, k: Kontext, methode: str):
     a = Anfrage(handler, k)
     if methode == "GET" and a.pfad == "/api/ereignisse":
         return _ereignisse(a, handler, k)
+    if methode == "GET" and a.pfad == "/api/konto/export":
+        return _export(a, handler, k)
     a.puffern = True                    # Reihenfolge: erst Audit-Eintrag festschreiben, dann antworten (kein Wettlauf danach)
     try:
         _bearbeite(a, handler, k, methode)
@@ -2480,6 +2563,53 @@ def bearbeite(handler, k: Kontext, methode: str):
             k.live.melde(*art)
         if a.puffer:
             a.schreiben(*a.puffer)
+
+
+def _export(a: Anfrage, handler, k: Kontext):
+    """Datenexport (P8b-08): ohne globale Sperre zusammenstellen und senden; je Betrieb höchstens einer gleichzeitig."""
+    datei, frei = None, False
+    try:
+        try:
+            with k.sperre:
+                a.pruefe_zugriff(aendernd=False)
+                a.nur_inhaber()
+            frei = k.export_laeuft.acquire(blocking=False)
+            if not frei:
+                raise Antwort(429, "Es läuft schon ein Export – bitte warten, bis er fertig ist")
+            datei = export.vorlaeufig((k.basis / k.cfg["ausgabe"]["datenbank"]).parent)
+            export.schreibe(k.cfg, k.basis, datei)
+        except Antwort as e:
+            a.status = e.status
+            _protokolliere(a, k, "GET")
+            if e.status == 401:
+                return a.weiterleiten("/login?weiter=%2Fkonto")
+            return a.json(e.status, {"fehler": e.fehler})
+        except export.ExportFehler as e:
+            return a.json(409, {"fehler": str(e)})
+        except Exception:  # noqa: BLE001 – Server soll weiterlaufen
+            log.exception("Export fehlgeschlagen")
+            return a.json(500, {"fehler": "Export fehlgeschlagen – Details im Protokoll"})
+        a.status = 200
+        _protokolliere(a, k, "GET")
+        name = f"export-{(k.cfg.get('mandant') or {}).get('kennung') or 'wohnmobil-scout'}-{datetime.now():%Y-%m-%d}.zip"
+        try:
+            with open(datei, "rb") as f:
+                handler.send_response(200)
+                for kopf, wert in {"Content-Type": "application/zip", "Content-Length": str(datei.stat().st_size), "Cache-Control": "no-store",
+                                   "Content-Disposition": f'attachment; filename="{name}"', **SICHERHEITS_KOPF}.items():
+                    handler.send_header(kopf, wert)
+                handler.end_headers()
+                shutil.copyfileobj(f, handler.wfile, 1 << 20)
+        except OSError:                                    # Browser weg oder Zeitüberschreitung: kein vollständiger Export
+            handler.close_connection = True
+            return log.warning("Export nicht vollständig übertragen")
+        if k.konto is not None:
+            k.konto.export_merken()
+    finally:
+        if datei is not None:
+            datei.unlink(missing_ok=True)
+        if frei:
+            k.export_laeuft.release()
 
 
 def _ereignisse(a: Anfrage, handler, k: Kontext):
@@ -2583,6 +2713,7 @@ def _bearbeite(a: Anfrage, handler, k: Kontext, methode: str):
                 a.pruefe_zugriff(aendernd=methode == "POST" and a.pfad != "/api/login")
                 if methode == "POST":
                     a.pruefe_sperre()
+                    a.pruefe_kontingent(daten)
                 a.get() if methode == "GET" else a.post(daten)
             except BaseException:
                 # innerhalb der Sperre: auf der gemeinsamen Verbindung bleibt nach einem Fehler nie eine Transaktion offen

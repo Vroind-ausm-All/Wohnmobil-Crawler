@@ -93,6 +93,50 @@ Mitarbeitern. Ankäufe, Verkäufe und Gebote eines Kunden zeigt sie bewusst nich
 Der Kunde sieht einen Hinweis, bekommt aber keine Nachricht. Suchagenten-Mails werden weiter zugestellt und nach dem Entsperren eingelesen.
 Ein gerade laufender Suchlauf wird noch beendet. Laufende Auktionen enden zu ihrer Zeit, obwohl niemand mehr bieten kann – vorher abwarten oder abbrechen lassen. Befehle auf dem Server (`scout.py --mandant …`) sind nicht gesperrt.
 
+## Lebenszyklus: Test, Zahlung, Kündigung, Löschung (P8b-08, P8c-02)
+
+| Status | Kunde kann | Weiter nach |
+|---|---|---|
+| `test` | alles | `aktiv` (Betreiber); nach Ablauf der Testzeit `gekuendigt` |
+| `aktiv` | alles | `ueberfaellig`, `gesperrt` (Betreiber); nach einer Kündigung am Tag nach dem Vertragsende `gekuendigt` |
+| `ueberfaellig` | alles, der Inhaber sieht einen Hinweis | `aktiv` („Zahlung ist da“); nach der Zahlungsfrist `gesperrt` |
+| `gesperrt` | lesen, exportieren, kündigen | `aktiv` bzw. `test`, solange die Testzeit noch läuft |
+| `gekuendigt` | lesen, exportieren | `aktiv` (Vertrag wieder aufgenommen); nach der Nur-Lesen-Zeit `geloescht`, nur durch den Betreiber |
+| `geloescht` | nichts, Adresse nicht erreichbar | – |
+
+Die Fristen stehen in `config.yaml → kunden`; ausgeliefert ist die Testzeit ausgeschaltet. Abgelaufene Fristen wendet
+`python scout.py betrieb wartung` an (täglich per Timer oder mit dem Knopf in der Betreiber-Verwaltung). **Ohne Wartung endet keine Frist.**
+Kunden von der Kommandozeile (`mandant anlegen`) beginnen als `aktiv` ohne Tarif.
+
+**Kündigen** kann der Inhaber unter „Vertrag & Daten“ (`/konto`) mit der eingestellten Frist, der Betreiber zu jedem Tag ab heute. Bis zum
+Vertragsende ändert sich nichts, bis dahin lässt sich die Kündigung zurücknehmen – die des Betreibers nur durch ihn. Die Nur-Lesen-Zeit beginnt mit der Wartung nach dem
+Vertragsende: Lief sie verspätet, bekommt der Kunde trotzdem die volle Zeit für den Export.
+
+**Exportieren** kann der Inhaber jederzeit, auch gesperrt oder gekündigt: ZIP mit allen Tabellen (JSON und CSV), Fotos, Dokumenten,
+Anschreiben und abgelegten Mails. Nicht enthalten sind Passwörter, Sitzungen und Einmal-Links. Auf dem Server:
+`python scout.py --mandant KENNUNG export ziel.zip`.
+
+**Löschen** (`/betrieb` oder `betrieb loeschen KENNUNG --bestaetigt`), erst nach Ablauf der Nur-Lesen-Zeit:
+
+* Entfernt werden Datenbank, Fotos, Dokumente, Importe und Sicherungen im Mandantenordner, die Registrierung mit E-Mail-Adresse, die Hostnamen
+  und wartende Konto-Mails. War der Kunde registriert und sind Konto-Mails eingeschaltet, erhält er eine Bestätigung.
+* Es bleiben Firmenname, Kennung, Zeitpunkte, Zustimmungen und Protokoll als Nachweis. Die Kennung wird nie wieder vergeben; ein
+  zurückgespielter Ordner wird nicht bedient.
+* **Kaufunterlagen (F10):** Hat der Kunde etwas gekauft und in der Nur-Lesen-Zeit keinen Export geladen, verweigert das Programm das Löschen, bis der
+  Betreiber ausdrücklich bestätigt, dass die Unterlagen übergeben sind. Aufbewahren muss sie der Kunde.
+* **Kopien** in `mandanten/_sicherungen/` (Kundenverzeichnis) und außer Haus verschwinden mit deren Rotation. Ältere Außer-Haus-Kopien selbst
+  löschen.
+* Bricht das Löschen ab (z. B. geöffnete Dateien unter Windows), ist der Kunde schon nicht mehr erreichbar. App neu starten und wiederholen.
+  **App und Portal danach immer neu starten:** Bis dahin halten sie die gelöschte Datenbank offen.
+
+## Tarife und Kontingente (P8c-01)
+
+`config.yaml → tarife` enthält **Platzhalter**, bis Namen und Mengen feststehen (F19). Gezählt werden aktive Zugänge ohne Händler, Standorte,
+Verkaufsanfragen des Monats und Speicher ohne Sicherungen (alle zehn Minuten neu). Der Inhaber sieht den Verbrauch unter „Vertrag & Daten“ und ab
+80 % einen Hinweis in der Ankaufsliste. Mit `hart: true` lässt sich bei 100 % nichts Neues mehr anlegen: Zugang, Standort, Verkaufsanfrage (auch
+im Ankaufsportal), Besichtigung und Import, je nach Grenze. Lesen, Export und laufende Vorgänge gehen immer weiter. Kunden ohne Tarif haben keine
+Grenzen. Der Betreiber setzt den Tarif in `/betrieb` oder mit `betrieb tarif KENNUNG --tarif NAME`.
+
 ## Registrierung neuer Kunden (P8b-03)
 
 Kunden können sich selbst registrieren, sobald der Betreiber den Dienst einschaltet (`docs/SERVERBETRIEB.md` Abschnitt 14). Ablauf: Formular →
@@ -128,8 +172,8 @@ Inhaber oder Mitarbeiter; neu erzeugen (alte sofort ungültig): nur der Inhaber.
 * Beim Start verhindert ein fehlerhafter Mandant (kaputte `mandant.yaml`, doppelte Adresse) weiterhin den Start aller; zur Laufzeit
   betrifft er nur sich selbst.
 * Kein übergreifender Administrator in der Oberfläche; der Betreiber arbeitet über die Kommandozeile mit `--mandant`.
-* **Mandant löschen:** App beenden, `python scout.py --mandant KENNUNG sichern`, Sicherung nach Vertrag aufbewahren bzw.
-  löschen, dann den Ordner `mandanten/<kennung>/` entfernen. Das Programm löscht nie selbst einen Mandanten.
+* **Mandant löschen:** nur über den Lebenszyklus (oben): kündigen, Nur-Lesen-Zeit abwarten, dann löscht der Betreiber mit Bestätigung.
+  Automatisch löscht das Programm nie einen Mandanten.
 * Bestehende Daten (`daten/`) werden nicht automatisch in einen Mandanten verschoben.
 * **Aufbewahrungsfristen (F10):** gelten je Mandant (Abschnitt `datenschutz`, in `mandant.yaml` überschreibbar). Beim Start des
   Mandantenservers und nach Suchläufen je Mandant wie im Einzelplatz (ausgeliefert nur Bericht); auf einem Server täglich per Aufgabenplanung

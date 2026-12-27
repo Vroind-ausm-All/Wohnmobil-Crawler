@@ -311,6 +311,18 @@ jede Anmeldung fest und lässt sich über das Programm nicht ändern.
 Timer anhalten und danach gemeinsam neu starten: Ein noch laufender alter Prozess kann das erweiterte Verzeichnis nicht lesen und
 **beachtet Sperren nicht**.
 
+## 16. Fristen der Kunden (P8b-08, P8c-01/02)
+
+1. **Fristen und Tarife** in `config.local.yaml` festlegen (Abschnitte `kunden` und `tarife`, Erklärung in `config.yaml` und `docs/MANDANTEN.md`)
+   und mit den AGB abstimmen. App, Registrierung und Betreiber-Verwaltung danach neu starten.
+2. **Probelauf von Hand:** `sudo -u scout .venv/bin/python scout.py betrieb wartung` nennt jeden Wechsel und fällige Löschungen.
+3. **Täglich** (erst nach diesem Probelauf): `systemctl enable --now wohnmobil-scout-wartung.timer`. Der Timer löscht nie.
+4. **Fällige Löschungen** zeigt die Betreiber-Verwaltung. Vor dem Löschen klären, ob der Kunde seine Daten hat; danach Außer-Haus-Kopien prüfen
+   und App und Portal neu starten.
+
+**Update:** `plattform.sqlite` wird einmalig auf v4 erweitert (Sicherung in `mandanten/_sicherungen/`). Wie bei Abschnitt 15 alle Dienste und
+Timer anhalten und gemeinsam neu starten. Bestehende Kunden bleiben aktiv, ohne Frist und ohne Tarif.
+
 ## Nicht geprüft
 
 Die Vorlagen sind nicht auf einem echten Server getestet. Geprüft ist nur die Syntax der systemd-Dateien (`systemd-analyze verify`,

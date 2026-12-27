@@ -4,6 +4,20 @@ Nur tatsächlich ausgeführte Prüfungen. Nicht Ausgeführtes steht unter „nic
 
 ---
 
+## Großpaket A – P8b-08, P8c-01, P8c-02 (27.12.2026) · REVIEW
+
+| Prüfung | Ergebnis |
+|---|---|
+| Vollsuite (Linux, Python 3.13), nach den QA-Korrekturen, in drei parallelen Teilen | 3139 passed (1018 + 1174 + 947) |
+| `tests/test_lebenszyklus.py` (alle Übergänge, Fristen, Kündigung, Löschen samt Abbruch, Export je Tabelle, Auskunft, Tarife weich/hart, Portal, Migration v3→v4, Kommandozeile) | bestanden (in Vollsuite) |
+| Klicktest in Chromium, 1200 und 375 px, nach den QA-Korrekturen (Verbrauch, Export-Download, Kündigen und Zurücknehmen, Auskunft, Tarif, Überfällig, Löschen) | in Ordnung, keine Überbreite |
+| `ruff check .` | grün |
+| QA-Review (qa-security-reviewer) | Freigabe mit Auflagen; H1–H4, M1, M2, N1, N2 behoben, M3 dokumentiert; Korrekturen nicht erneut durch QA geprüft |
+| Timer auf einem Server, echter Mailversand, große Exporte | **nicht geprüft** |
+| Windows (CI) | erster Lauf: 1 Fehler, 3137 passed. Bei laufender App verweigert Windows das Löschen der offenen Datenbank (wie dokumentiert: App beenden, wiederholen); der Test prüft jetzt diesen Ablauf |
+
+---
+
 ## P8b-07 – Betreiber-Verwaltung (27.12.2026) · REVIEW
 
 | Prüfung | Ergebnis |

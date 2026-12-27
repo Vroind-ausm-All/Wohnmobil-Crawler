@@ -1820,3 +1820,24 @@ Format: Kontext · Entscheidung · Alternativen · Folgen. Status: **gilt**, **v
      der automatischen Freischaltung. Festgehalten werden nur Kennung oder Nummer; abgelehnte Anträge sind damit wirklich gelöscht.
 * **Folgen / offen:** Fristen und automatische Übergänge (überfällig, gekündigt) kommen mit P8c-02, der Datenexport mit P8b-08, ein zweiter
   Faktor mit 8d. Gesperrte Kunden werden nicht benachrichtigt.
+
+## ADR-080 – Lebenszyklus, Export, Löschung und Kontingente eines Kunden · angenommen (27.12.2026)
+
+* **Kontext:** P8b-08, P8c-01, P8c-02 (ADR-070, F10, F19). Kunden brauchen einen geordneten Weg vom Test bis zur Löschung; Zahlungsanbieter
+  (P8c-03) und Preise stehen noch nicht fest.
+* **Entscheidung:**
+  1. **Ein Status je Kunde mit festen Übergängen** in `plattform.sqlite` (v4). Nur-Lesen gilt für alles, was nicht `test`, `aktiv` oder
+     `ueberfaellig` ist. Eine Kündigung ist kein Status, sondern ein Vertragsende: Bis dahin arbeitet der Kunde normal weiter.
+  2. **Fristen wendet eine tägliche Wartung an**, kein Dauerprozess. Gelöscht wird nie automatisch, sondern vom Betreiber nach Ablauf der
+     Nur-Lesen-Zeit mit eingetippter Kennung. Käufe ohne Export in der Nur-Lesen-Zeit blockieren das Löschen, bis die Übergabe bestätigt ist.
+  3. **Löschen in wiederholbaren Schritten:** erst nicht mehr erreichbar, dann Ordner umbenennen und entfernen, zuletzt Registrierung und
+     Adressen. Als Nachweis bleiben Firma, Kennung, Zeiten, Zustimmungen und Protokoll.
+  4. **Der Export enthält jede Tabelle**, auch künftige; ausgenommen sind nur ausdrücklich benannte Geheimnisse. Er liest einen festen Stand
+     über eine eigene Verbindung und hält die App nicht an.
+  5. **Die Auskunft verbindet Einträge nur über gleiche E-Mail-Adresse oder Telefonnummer**, nie über den Namen. Das Programm stellt zusammen,
+     der Inhaber prüft und verschickt.
+  6. **Kontingente sind zuerst Hinweise.** Harte Grenzen sperren nur Neuanlagen. Ist das Verzeichnis gestört, gilt der letzte bekannte Stand;
+     ohne einen solchen wird nichts gesperrt.
+  7. **Im Protokoll des Betreibers steht „Kunde“**, nicht der Name des Mitarbeiters.
+* **Folgen / offen:** Zahlungseingang setzt der Betreiber von Hand, bis P8c-03 ihn meldet. Preise und Mengen: F19. Kunden erhalten außer der
+  Bestätigung der Löschung keine Mails zu Fristen; sie sehen Hinweise in der App.

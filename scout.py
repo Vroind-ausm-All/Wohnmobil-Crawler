@@ -505,9 +505,10 @@ def cmd_plattform(cfg, args):
 
 
 def cmd_betrieb(cfg, args):
-    """Betreiber-Verwaltung (P8b-07): starten, eigene Zugänge, Kunden sperren und entsperren, Protokoll."""
+    """Betreiber-Verwaltung (P8b-07): starten, eigene Zugänge, Lebenszyklus der Kunden (P8b-08, P8c-01/02), Protokoll."""
     from wmscout import betrieb
-    from wmscout.plattform import AKTIV, GESPERRT, KOMMANDOZEILE
+    from wmscout.lebenszyklus import AKTIONEN, Lebenszyklus
+    from wmscout.plattform import KOMMANDOZEILE
     from wmscout.web.betrieb import starte_betrieb
     p = Plattform(cfg, BASIS)
     try:
@@ -517,18 +518,40 @@ def cmd_betrieb(cfg, args):
             for z in reversed(p.protokoll(200)):
                 print(f"{z['zeit'].replace('T', ' ')}  {z['wer']:<20} {z['aktion']}{': ' + z['objekt'] if z['objekt'] else ''}")
             return
+        if args.aktion == "wartung":
+            erg = Lebenszyklus(p).wartung()
+            for kennung, von, nach in erg["gewechselt"]:
+                print(f"Kunde „{kennung}“: {von} → {nach}")
+            for kennung in erg["loeschen"]:
+                print(f"Kunde „{kennung}“: Löschung ist fällig – python scout.py betrieb loeschen {kennung}")
+            print(f"Wartung: {len(erg['gewechselt'])} gewechselt, {len(erg['loeschen'])} zu löschen, {len(erg['fehler'])} Fehler")
+            return sys.exit(1) if erg["fehler"] else None
         if not args.name:
-            sys.exit(f"Aufruf: python scout.py betrieb {args.aktion} {'KENNUNG' if 'sperren' in args.aktion else 'NAME'}")
+            sys.exit(f"Aufruf: python scout.py betrieb {args.aktion} {'NAME' if args.aktion.startswith('zugang') else 'KENNUNG'}")
         if args.aktion == "zugang":
             betrieb.Zugaenge(p).setzen(args.name, _passwort_abfragen(args.name, betrieb.MIN_PASSWORT), KOMMANDOZEILE)
             print(f"Zugang „{args.name}“ zur Betreiber-Verwaltung gesetzt")
         elif args.aktion == "zugang-loeschen":
             betrieb.Zugaenge(p).loeschen(args.name, KOMMANDOZEILE)
             print(f"Zugang „{args.name}“ gelöscht")
+        elif args.aktion in AKTIONEN:
+            print(f"Kunde „{args.name}“ ist jetzt „{Lebenszyklus(p).aktion(args.name, args.aktion, KOMMANDOZEILE)}“")
+        elif args.aktion == "tarif":
+            Lebenszyklus(p).tarif_setzen(args.name, args.tarif, KOMMANDOZEILE)
+            print(f"Kunde „{args.name}“: Tarif {args.tarif or 'ohne Grenzen'}")
+        elif args.aktion == "kuendigen":
+            ende = Lebenszyklus(p).kuendigen(args.name, KOMMANDOZEILE, args.ende, sofort=bool(args.ende))
+            print(f"Kunde „{args.name}“ gekündigt, letzter Vertragstag {ende}")
+        elif args.aktion == "kuendigung-zurueck":
+            Lebenszyklus(p).kuendigung_zuruecknehmen(args.name, KOMMANDOZEILE)
+            print(f"Kunde „{args.name}“: Kündigung zurückgenommen")
+        elif not args.bestaetigt:
+            sys.exit(f"Löscht alle Daten von „{args.name}“ endgültig (Datenbank, Fotos, Dokumente, Sicherungen im Ordner). Mit --bestaetigt ausführen.")
         else:
-            von, nach = (AKTIV, GESPERRT) if args.aktion == "sperren" else (GESPERRT, AKTIV)
-            p.wechseln(args.name, von, nach, KOMMANDOZEILE)
-            print(f"Kunde „{args.name}“ " + ("gesperrt: nur noch lesen" if nach == GESPERRT else "entsperrt"))
+            erg = Lebenszyklus(p).loeschen(args.name, KOMMANDOZEILE, args.unterlagen_uebergeben)
+            print(f"Kunde „{args.name}“ gelöscht am {erg['geloescht_am'].replace('T', ' ')}. "
+                  + ("Der Kunde erhält eine Bestätigung per Mail." if erg["mail"] else "Es geht KEINE Mail hinaus – bitte die Löschung selbst bestätigen.")
+                  + "\nApp und Portal neu starten: Bis dahin halten sie die gelöschte Datenbank offen.")
     except (betrieb.BetriebFehler, ValueError) as e:
         sys.exit(f"Betrieb: {e}")
     except OSError as e:
@@ -675,6 +698,17 @@ def cmd_sichern_mandanten(cfg):
             print(f"{k or 'Kundenverzeichnis'}: Sicherung fehlgeschlagen ({e})", file=sys.stderr)
     if fehler:
         sys.exit(1)
+
+
+def cmd_export(cfg, args):
+    """Vollständiger Datenexport als ZIP (P8b-08) – Einzelplatz oder ein Mandant (--mandant KENNUNG)."""
+    from wmscout import export
+    try:
+        erg = export.schreibe(cfg, BASIS, Path(args.ziel))
+    except (export.ExportFehler, sqlite3.Error, OSError) as e:
+        sys.exit(f"Export fehlgeschlagen: {e}")
+    print(f"Export: {args.ziel} – {sum(erg['tabellen'].values())} Datensätze aus {len(erg['tabellen'])} Tabellen, {erg['dateien']} Dateien. "
+          "Enthält personenbezogene Daten, bitte sicher aufbewahren.")
 
 
 def cmd_wiederherstellen(cfg, args):
@@ -1085,9 +1119,15 @@ def main():
     pl = sub.add_parser("plattform", help="öffentliche Registrierung neuer Kunden starten (config.yaml → plattform)")
     pl.add_argument("--port", type=int, help="Standard: config.yaml → plattform → port (8775)")
     bt = sub.add_parser("betrieb", help="Betreiber-Verwaltung: starten, Zugänge, Kunden sperren/entsperren, Protokoll")
-    bt.add_argument("aktion", nargs="?", default="start", choices=["start", "zugang", "zugang-loeschen", "sperren", "entsperren", "protokoll"])
+    bt.add_argument("aktion", nargs="?", default="start", choices=[
+        "start", "zugang", "zugang-loeschen", "sperren", "entsperren", "aktivieren", "ueberfaellig", "tarif", "kuendigen", "kuendigung-zurueck",
+        "wartung", "loeschen", "protokoll"], help="wartung: abgelaufene Fristen anwenden (täglich, löscht nie)")
     bt.add_argument("name", nargs="?", help="Name des Zugangs bzw. Kennung des Kunden")
     bt.add_argument("--port", type=int, help="nur start; Standard: config.yaml → betrieb → port (8785)")
+    bt.add_argument("--tarif", help="nur tarif: Kennung aus config.yaml → tarife → liste (ohne Angabe: keine Grenzen)")
+    bt.add_argument("--ende", help="nur kuendigen: letzter Vertragstag JJJJ-MM-TT (Standard: heute plus Kündigungsfrist)")
+    bt.add_argument("--bestaetigt", action="store_true", help="nur loeschen: alle Daten des Kunden endgültig löschen")
+    bt.add_argument("--unterlagen-uebergeben", action="store_true", help="nur loeschen: Kaufunterlagen sind übergeben (Kunde mit Ankäufen, aber ohne Export)")
     rg = sub.add_parser("registrierung", help="Registrierungen neuer Kunden ansehen, freischalten, ablehnen")
     rg.add_argument("aktion", choices=["liste", "freigeben", "ablehnen"])
     rg.add_argument("nr", nargs="?", type=int)
@@ -1119,6 +1159,8 @@ def main():
                                     "Ohne diese Option wird kein Bearbeiter eingetragen: „kontaktiert“ gilt dann als „ohne Zuordnung“")
     si = sub.add_parser("sichern", help="Datenbank und Fotos sichern (Ordner: config.yaml -> sicherung)")
     si.add_argument("--alle-mandanten", action="store_true", help="Kundenverzeichnis und jeden Mandanten sichern (Server-Betrieb)")
+    ex = sub.add_parser("export", help="alle Daten als ZIP exportieren (Tabellen als CSV und JSON, Fotos, Dokumente)")
+    ex.add_argument("ziel", help="neue Datei, z. B. export.zip")
     w = sub.add_parser("wiederherstellen", help="Sicherung zurückspielen (App und Suchlauf vorher beenden)")
     w.add_argument("datei", help="Sicherungsdatei (.sqlite), auch nur der Dateiname aus dem Sicherungsordner")
     w.add_argument("--bestaetigt", action="store_true", help="bestätigt: App und Suchlauf sind beendet")
@@ -1160,6 +1202,8 @@ def main():
     # Sichern/Wiederherstellen arbeiten ohne Datenbank-Start (die Datenbank darf defekt oder neuer sein)
     if args.cmd == "sichern":
         return cmd_sichern(cfg, args)
+    if args.cmd == "export":
+        return cmd_export(cfg, args)
     if args.cmd == "wiederherstellen":
         return cmd_wiederherstellen(cfg, args)
     try:

@@ -378,6 +378,23 @@ betrieb:
   port: 8785                       # lauscht nur auf 127.0.0.1
   oeffentliche_url: ""             # optional, nur Tailscale: https://<rechner>.<tailnet>.ts.net:8443 (tailscale serve)
 
+# Lebenszyklus der Kunden (P8c-02), Angaben in Tagen. Abgelaufenes erledigt die tägliche Wartung (python scout.py betrieb wartung); gelöscht wird
+# nie automatisch, sondern nur vom Betreiber mit Bestätigung. Mit den AGB abstimmen (docs/recht/).
+kunden:
+  test_tage: 0                     # Testzeit nach der Freischaltung, z. B. 30; danach nur lesen. 0 = sofort aktiv
+  zahlungsfrist_tage: 14           # „überfällig“ → danach gesperrt (nur lesen)
+  kuendigungsfrist_tage: 14        # frühestes Vertragsende bei Kündigung durch den Kunden
+  loeschen_nach_tagen: 30          # so lange nach Vertragsende noch lesen und exportieren
+
+# Tarife und Kontingente (P8c-01). PLATZHALTER – Namen und Mengen legt der Betreiber noch fest (F19). 0 = unbegrenzt.
+tarife:
+  hart: false                      # false = bei 80 % und 100 % nur Hinweis; true = Neues anlegen gesperrt, Lesen und Export nie
+  standard: null                   # Tarif neuer Kunden, z. B. start; null = ohne Grenzen
+  liste:
+    start: {name: "Start (Platzhalter)", nutzer: 3, standorte: 1, verkaufsanfragen: 50, speicher_mb: 2000}
+    betrieb: {name: "Betrieb (Platzhalter)", nutzer: 10, standorte: 5, verkaufsanfragen: 300, speicher_mb: 10000}
+    unbegrenzt: {name: "Unbegrenzt (Platzhalter)", nutzer: 0, standorte: 0, verkaufsanfragen: 0, speicher_mb: 0}
+
 # --- 7b. Team ---------------------------------------------------
 # Gilt nur, wenn Nutzer angelegt sind (python scout.py nutzer anlegen …). Wer ein Inserat übernimmt, reserviert es für
 # die eingestellte Zeit; danach ist es wieder frei, solange noch kein Kontakt bestätigt wurde.

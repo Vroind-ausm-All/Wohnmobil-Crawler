@@ -1,0 +1,12 @@
+# Täglich abgelaufene Fristen der Kunden anwenden (P8c-02). Vorbereitet, NICHT automatisch aktiv:
+# nach Freigabe durch den Betreiber: systemctl enable --now wohnmobil-scout-wartung.timer
+[Unit]
+Description=Wohnmobil-Scout Kundenfristen täglich
+
+[Timer]
+OnCalendar=*-*-* 00:20:00
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

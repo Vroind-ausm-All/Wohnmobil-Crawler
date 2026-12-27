@@ -7,17 +7,17 @@ from __future__ import annotations
 
 import contextlib
 import logging
-import os
 import re
 import sqlite3
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import mandanten
+from . import mandanten, tarife
+from .lebenszyklus import Lebenszyklus
 from .nutzung import nutzung
-from .plattform import Plattform
-from .team import HAENDLER, hash_passwort, pruefe_passwort
+from .plattform import GELOESCHT, Plattform
+from .team import hash_passwort, pruefe_passwort
 
 log = logging.getLogger("scout.betrieb")
 
@@ -95,19 +95,11 @@ class Zugaenge:
 
 
 # ---------------------------------------------------------------- Kennzahlen je Kunde
-def _groesse(ordner: Path) -> int:
-    summe = 0
-    for wurzel, _, dateien in os.walk(ordner):
-        for d in dateien:
-            with contextlib.suppress(OSError):                   # währenddessen gelöscht
-                summe += os.lstat(os.path.join(wurzel, d)).st_size
-    return summe
-
-
 def kennzahlen(cfg: dict, basis: Path, kennung: str, monat: str | None = None) -> dict:
     """Anzahlen eines Kunden. ``lesbar`` False: Datenbank fehlt oder ist defekt – die Übersicht zeigt die anderen trotzdem."""
     ordner = mandanten.ordner(cfg, basis, kennung)
-    erg = {"lesbar": False, "speicher": _groesse(ordner), "nutzer": None, "letzte_anmeldung": None, "zaehler": dict.fromkeys(ZAEHLER)}
+    erg = {"lesbar": False, "speicher": tarife.ordner_groesse(ordner), "nutzer": None, "mengen": None,
+           "letzte_anmeldung": None, "zaehler": dict.fromkeys(ZAEHLER)}
     pfad = ordner / "daten" / "anzeigen.sqlite"
     if not pfad.is_file():
         return erg
@@ -115,14 +107,26 @@ def kennzahlen(cfg: dict, basis: Path, kennung: str, monat: str | None = None) -
         with contextlib.closing(sqlite3.connect(pfad.resolve().as_uri() + "?mode=ro", uri=True, timeout=2)) as con:
             con.row_factory = sqlite3.Row
             zaehler = nutzung(SimpleNamespace(con=con), monat)["zaehler"]
-            nutzer = con.execute("SELECT COUNT(*) FROM nutzer WHERE aktiv=1 AND rolle<>?", (HAENDLER,)).fetchone()[0]
+            mengen = tarife.zaehle(con, tarife.ordner_groesse(ordner, ("sicherungen",)))
             zuletzt = con.execute("SELECT MAX(zeitpunkt) FROM audit WHERE aktion IN ('login', 'einladung') AND status=200").fetchone()[0]
     except sqlite3.Error as e:
         log.warning("Betreiber-Verwaltung: Zahlen von „%s“ nicht lesbar (%s)", kennung, type(e).__name__)
         return erg
-    return {**erg, "lesbar": True, "nutzer": nutzer, "letzte_anmeldung": zuletzt and zuletzt[:10], "zaehler": {z: zaehler[z] for z in ZAEHLER}}
+    return {**erg, "lesbar": True, "nutzer": mengen["nutzer"], "mengen": mengen,
+            "letzte_anmeldung": zuletzt and zuletzt[:10], "zaehler": {z: zaehler[z] for z in ZAEHLER}}
 
 
-def uebersicht(plattform: Plattform) -> list[dict]:
-    hosts = plattform.hostnamen()
-    return [{**k, "hosts": hosts.get(k["kennung"], []), **kennzahlen(plattform.cfg, plattform.basis, k["kennung"])} for k in plattform.kunden().values()]
+def uebersicht(leben: Lebenszyklus) -> list[dict]:
+    """Alle Kunden mit Zahlen, Vertragsstand und dem, was ansteht (P8c-01/02); gelöschte ohne Zahlen am Ende."""
+    p, erg = leben.plattform, []
+    hosts = p.hostnamen()
+    for k in p.kunden().values():
+        loeschen, wechsel = leben.loeschung_faellig(k), leben.faelliger_wechsel(k)
+        z = {"loeschen": loeschen, "wechsel": wechsel and wechsel[0], "hosts": hosts.get(k["kennung"], []), "voll": []}
+        if k["status"] != GELOESCHT:
+            z |= kennzahlen(p.cfg, p.basis, k["kennung"])
+            if z["mengen"]:
+                z["voll"] = [v for v in tarife.verbrauch(z["mengen"], leben.tarife["liste"].get(k["tarif"])) if v["stufe"]]
+            z["unterlagen"] = loeschen and leben.unterlagen_offen(k)
+        erg.append({**k, **z})
+    return sorted(erg, key=lambda k: k["status"] == GELOESCHT)

@@ -38,7 +38,8 @@ from .. import verkauf as vk
 from ..datenbank import Datenbank
 from ..firmeneinstellungen import Firmeneinstellungen
 from ..mandanten import MandantenFehler
-from ..plattform import GESPERRT, Plattform
+from ..lebenszyklus import Kontingent, KundenKonto
+from ..plattform import SCHREIBBAR, Plattform
 from ..verkauf import Eingabefehler, VerkaufSpeicher
 from .api import MAX_FOTO, STATIC, _bild_bytes, Antwort
 from .sicherheit import SICHERHEITS_KOPF
@@ -174,6 +175,7 @@ class PortalKontext:
         self.ip_sendungen = Bremse(self.p["sendungen_je_ip_minute"], 60)
         self.alle_fotos = Bremse(self.p["fotos_je_stunde"], 3600)
         self.sperre = threading.Lock()
+        self._konto: KundenKonto | None = None
         self._gesperrt = False                                                 # letzter bekannter Stand
         self.env = Environment(loader=FileSystemLoader(str(basis / "vorlagen")), autoescape=True)
 
@@ -184,13 +186,28 @@ class PortalKontext:
         p = Plattform(self.cfg, self.basis)
         try:
             if p.pfad.exists():
-                self._gesperrt = p.status(kennung) == GESPERRT
+                self._gesperrt = p.status(kennung) not in SCHREIBBAR
         except MandantenFehler as e:
             log.warning("Portal: Status des Mandanten nicht lesbar, letzter Stand gilt (%s)", e)
         return self._gesperrt
 
-    def nur_offen(self):
-        if self.gesperrt():
+    def voll(self) -> bool:
+        """Harte Grenze des Tarifs erreicht (P8c-01); Fotos zu einer schon angenommenen Anfrage bleiben möglich."""
+        if not (kennung := (self.cfg.get("mandant") or {}).get("kennung")):
+            return False
+        try:
+            if self._konto is None:
+                self._konto = KundenKonto(Plattform(self.cfg, self.basis), kennung)
+            with self.sperre:
+                self._konto.pruefe_neu(self.db.con, "verkaufsanfragen", "speicher_mb")
+        except Kontingent:
+            return True
+        except MandantenFehler as e:                             # falsche Tarif-Angaben: Anfragen weiter annehmen
+            log.error("Portal: Tarif nicht prüfbar (%s)", e)
+        return False
+
+    def nur_offen(self, neu: bool = True):
+        if self.gesperrt() or (neu and self.voll()):
             raise Antwort(503, "Zurzeit nehmen wir keine neuen Anfragen an")
 
     def herkuenfte(self, port: int) -> set[str]:
@@ -275,7 +292,7 @@ class PortalAnfrage:
             raise Antwort(429, "Zu viele Abrufe – bitte kurz warten")
         if p == "/":
             return self.senden(303, b"", "text/plain", {"Location": "/verkaufen"})
-        if p == "/verkaufen" and k.gesperrt():
+        if p == "/verkaufen" and (k.gesperrt() or k.voll()):
             return self.html(k.seite("portal_geschlossen.html"))
         if p == "/verkaufen":
             return self.html(k.seite("verkaufen.html", portal=True, token="", arten=vk.ARTEN, maengel=vk.MAENGEL, kanaele={},
@@ -368,7 +385,7 @@ class PortalAnfrage:
         return int(wert)
 
     def foto(self, aid: int, daten: dict) -> dict:
-        self.k.nur_offen()
+        self.k.nur_offen(neu=False)
         bild = _bild_bytes(str(daten.get("bild") or ""))
         with self.k.sperre:
             r = self.k.db.con.execute("SELECT status FROM verkaufsanfragen WHERE id=?", (aid,)).fetchone()

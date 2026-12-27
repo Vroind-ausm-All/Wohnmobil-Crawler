@@ -19,7 +19,8 @@ from wmscout.team import TeamSpeicher
 BETRIEB = BASIS / "betrieb"
 UNITS = ("wohnmobil-scout-app.service", "wohnmobil-scout-portal.service", "wohnmobil-scout-sicherung.service", "wohnmobil-scout-sicherung.timer",
          "wohnmobil-scout-datenschutz.service", "wohnmobil-scout-datenschutz.timer", "wohnmobil-scout-eingang.service",
-         "wohnmobil-scout-eingang.timer", "wohnmobil-scout-plattform.service", "wohnmobil-scout-betrieb.service")
+         "wohnmobil-scout-eingang.timer", "wohnmobil-scout-plattform.service", "wohnmobil-scout-betrieb.service",
+         "wohnmobil-scout-wartung.service", "wohnmobil-scout-wartung.timer")
 
 
 def _abschnitte(text: str) -> dict[str, dict[str, list[str]]]:

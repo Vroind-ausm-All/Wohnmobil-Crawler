@@ -31,7 +31,8 @@ from .team import lade_team_sicht
 from .web.api import Kontext, bearbeite
 from .web.sicherheit import SICHERHEITS_KOPF
 from . import bewertungsverlauf, datenrechte, kontomail, mandanten
-from .plattform import BEDIENT, GESPERRT, Plattform
+from .lebenszyklus import KundenKonto, Lebenszyklus
+from .plattform import BEDIENT, GELOESCHT, SCHREIBBAR, Plattform
 from .sicherung import sicherung_ordner as _sicherung_ordner
 
 log = logging.getLogger("scout")
@@ -281,13 +282,17 @@ class Mandantenwahl:
 
     def ist_gesperrt(self, kennung: str) -> bool:
         try:
-            return self._merke(kennung, self.plattform.status(kennung) == GESPERRT)
+            return self._merke(kennung, self.plattform.status(kennung) not in SCHREIBBAR)
         except mandanten.MandantenFehler:
             return kennung in self.gesperrt
 
     def __call__(self, host: str) -> Kontext | None:
         if host in self.lokal:
-            return self.lokal[host]
+            k = self.lokal[host]
+            try:
+                return None if self.plattform.status(k.cfg["mandant"]["kennung"]) == GELOESCHT else k
+            except mandanten.MandantenFehler:
+                return k
         if not host or len(host) > 260:
             return None
         try:
@@ -315,6 +320,7 @@ class Mandantenwahl:
             raise
         kennung = cfg["mandant"]["kennung"]
         suchlauf.gesperrt = lambda: self.ist_gesperrt(kennung)
+        k.konto = KundenKonto(self.plattform, kennung)
         self.kontexte[kennung] = (k, suchlauf)
         return k
 
@@ -357,12 +363,13 @@ def erstelle_server_mandanten(grund_cfg: dict, basis: Path, port: int = 8765, lo
     if lokal and lokal not in {c["mandant"]["kennung"] for c in liste}:
         raise mandanten.MandantenFehler(f"--lokal {lokal}: kein solcher Mandant")
     plattform = Plattform(grund_cfg, basis)
+    Lebenszyklus(plattform)                      # falsche Angaben unter kunden/tarife vor dem Start melden
     plattform.abgleich()
     kunden = plattform.kunden()
     if lokal and kunden[lokal]["status"] not in BEDIENT:
         raise mandanten.MandantenFehler(f"--lokal {lokal}: Mandant ist nicht aktiv")
     wahl = Mandantenwahl(grund_cfg, basis, plattform)
-    wahl.gesperrt = {k for k, x in kunden.items() if x["status"] == GESPERRT}
+    wahl.gesperrt = {k for k, x in kunden.items() if x["status"] not in SCHREIBBAR}
     for cfg in liste:
         if kunden[cfg["mandant"]["kennung"]]["status"] in BEDIENT:
             wahl.nach_host.update(dict.fromkeys(mandanten.hosts(cfg), wahl.oeffne(cfg)))

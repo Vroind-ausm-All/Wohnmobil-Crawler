@@ -1,0 +1,8 @@
+Betreff: Ihre Daten beim Wohnmobil-Scout sind gelöscht
+Hallo {{ name }},
+
+der Vertrag für „{{ firma }}“ ist beendet. Am {{ datum }} haben wir die Datenbank, Fotos und Dokumente Ihres Kontos gelöscht.
+
+Kopien in unseren Datensicherungen verschwinden, sobald diese turnusmäßig ersetzt werden. Bis dahin verwenden wir sie nicht.
+
+Diese Mail wurde automatisch versendet.

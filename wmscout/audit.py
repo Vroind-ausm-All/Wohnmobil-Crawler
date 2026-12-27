@@ -36,6 +36,9 @@ _OBJEKT = re.compile(r"/(verkaufsanfrage|besichtigung|ankauf|auktion|anzeige|bea
                      r"|kalibrierung)/([\w-]+)")
 
 
+_EXPORT = ("/api/konto/export", "/auskunft")             # P8b-08; das Objekt der Auskunft setzt die Anfrage selbst
+
+
 def einordnen(methode: str, pfad: str) -> tuple[str, str | None] | None:
     """(Aktion, Objekt) oder None, wenn der Zugriff nicht protokolliert wird. Jede Änderung (POST) zählt; gelesen nur Personendaten."""
     if methode == "POST":
@@ -50,6 +53,8 @@ def einordnen(methode: str, pfad: str) -> tuple[str, str | None] | None:
         m = _OBJEKT.search(pfad)
         return "aendern", (f"{'dublette' if m.group(1) == 'dubletten' else m.group(1)}:{m.group(2)}" if m else None)
     if methode == "GET":
+        if pfad in _EXPORT:
+            return pfad.rsplit("/", 1)[1], None
         for muster, art in _LESEN:
             if m := muster.fullmatch(pfad):
                 return "lesen", (f"{art}:{m.group(1)}" if m.groups() else art)

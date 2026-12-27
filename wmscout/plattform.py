@@ -22,9 +22,14 @@ log = logging.getLogger("scout.plattform")
 
 DATEI = "plattform.sqlite"
 SICHERUNGEN = "_sicherungen"            # im Mandantenordner; keine gültige Kennung, also nie mit einem Mandanten zu verwechseln
-WARTET, AKTIV, GESPERRT = "wartet", "aktiv", "gesperrt"      # „gesperrt“: nur lesen (P8b-07); Kündigung folgt mit P8c-02
-STATUS = (WARTET, AKTIV, GESPERRT)
-BEDIENT = (AKTIV, GESPERRT)
+WARTET, TEST, AKTIV, UEBERFAELLIG = "wartet", "test", "aktiv", "ueberfaellig"
+GESPERRT, GEKUENDIGT, GELOESCHT = "gesperrt", "gekuendigt", "geloescht"      # die ersten beiden: nur lesen; „gekuendigt“: Vertrag beendet
+STATUS = (WARTET, TEST, AKTIV, UEBERFAELLIG, GESPERRT, GEKUENDIGT, GELOESCHT)
+SCHREIBBAR = (TEST, AKTIV, UEBERFAELLIG)
+BEDIENT = (*SCHREIBBAR, GESPERRT, GEKUENDIGT)
+# Erlaubte Wechsel (P8c-02, ADR-080); gelöscht ist endgültig
+UEBERGAENGE = {WARTET: (TEST, AKTIV), TEST: (AKTIV, GESPERRT, GEKUENDIGT), AKTIV: (UEBERFAELLIG, GESPERRT, GEKUENDIGT),
+               UEBERFAELLIG: (AKTIV, GESPERRT, GEKUENDIGT), GESPERRT: (TEST, AKTIV, GEKUENDIGT), GEKUENDIGT: (AKTIV, GELOESCHT), GELOESCHT: ()}
 KOMMANDOZEILE = "Kommandozeile"         # „wer“ im Protokoll, wenn die Aktion nicht aus der Betreiber-Verwaltung kommt
 ANLAGE = "anlage"                       # Anlegen begonnen, Ordner noch nicht bestätigt – nur intern; nach einem Abbruch „anlegen“ wiederholen
 # Nie als Kennung (= Subdomain) für neue Kunden: Adressen der Plattform, der Technik und solche, die nach dem Betreiber aussehen
@@ -49,6 +54,11 @@ SCHRITTE = {
         "CREATE TABLE protokoll (id INTEGER PRIMARY KEY AUTOINCREMENT, zeit TEXT NOT NULL, wer TEXT NOT NULL, aktion TEXT NOT NULL, objekt TEXT)",
         "CREATE TRIGGER protokoll_nur_anfuegen_u BEFORE UPDATE ON protokoll BEGIN SELECT RAISE(ABORT, 'Protokoll ist nur anfügbar'); END",
         "CREATE TRIGGER protokoll_nur_anfuegen_d BEFORE DELETE ON protokoll BEGIN SELECT RAISE(ABORT, 'Protokoll ist nur anfügbar'); END"),
+    # Lebenszyklus (P8c-02): ``frist`` = Ende von Testzeit, Zahlungsfrist oder Nur-Lesen-Zeit je nach Status; ``ende_am`` = letzter
+    # Vertragstag, ``ende_von`` = wer gekündigt hat (der Kunde nimmt nur seine eigene Kündigung zurück)
+    4: ("ALTER TABLE kunden ADD COLUMN frist TEXT", "ALTER TABLE kunden ADD COLUMN ende_am TEXT",
+        "ALTER TABLE kunden ADD COLUMN ende_von TEXT", "ALTER TABLE kunden ADD COLUMN export_am TEXT",
+        "ALTER TABLE kunden ADD COLUMN geloescht_am TEXT"),
 }
 SCHEMA = max(SCHRITTE)
 
@@ -149,6 +159,13 @@ class Plattform:
                 erg.setdefault(r["kennung"], []).append(r["host"])
         return erg
 
+    def kunde(self, kennung: str) -> dict | None:
+        if not self.pfad.exists():
+            raise mandanten.MandantenFehler(f"{self.pfad} fehlt")
+        with self.db(wartezeit=0.3) as con:
+            r = con.execute("SELECT * FROM kunden WHERE kennung=?", (kennung,)).fetchone()
+        return dict(r) if r else None
+
     def status(self, kennung: str) -> str | None:
         if not self.pfad.exists():
             raise mandanten.MandantenFehler(f"{self.pfad} fehlt")
@@ -157,12 +174,12 @@ class Plattform:
         return r[0] if r else None
 
     def bedienter_mandant(self, host: str) -> tuple[str, bool] | None:
-        """(Kennung, gesperrt) zum Hostnamen, nur für Kunden, die bedient werden."""
+        """(Kennung, nur lesen) zum Hostnamen, nur für Kunden, die bedient werden."""
         if not self.pfad.exists():
             raise mandanten.MandantenFehler(f"{self.pfad} fehlt")
         with self.db(wartezeit=0.3) as con:                     # läuft bei jeder Anfrage
             r = con.execute("SELECT kennung, status FROM hostnamen JOIN kunden USING (kennung) WHERE host=?", (host,)).fetchone()
-        return (r["kennung"], r["status"] == GESPERRT) if r and r["status"] in BEDIENT else None
+        return (r["kennung"], r["status"] not in SCHREIBBAR) if r and r["status"] in BEDIENT else None
 
     # ---------- Abgleich mit den Mandantenordnern ----------
     def abgleich(self, streng: bool = True) -> dict:
@@ -209,6 +226,9 @@ class Plattform:
             soll.pop(r[0], None)                                 # gehört dem laufenden (oder abgebrochenen) „anlegen“
             fehler[r[0]] = f"Anlegen nicht abgeschlossen – wiederholen mit: python scout.py mandant anlegen {r[0]} …"
         kunden = {r["kennung"]: r["name"] for r in con.execute("SELECT kennung, name FROM kunden")}
+        geloescht = {r[0] for r in con.execute("SELECT kennung FROM kunden WHERE status=?", (GELOESCHT,))}
+        for k in geloescht:
+            soll.pop(k, None)                                    # Ordner noch oder wieder da (Rückspielen): nie wieder bedienen
         hosts = {r["host"]: r["kennung"] for r in con.execute("SELECT host, kennung FROM hostnamen")}
         namen = {k: m["mandant"]["name"] for k, m in soll.items()}
         neu_hosts = {h: k for h, k in hosts.items() if k in fehler}                 # fehlerhafte behalten ihre Hostnamen
@@ -221,7 +241,7 @@ class Plattform:
                 {k: n for k, n in namen.items() if k in kunden and kunden[k] != n},
                 {h: k for h, k in hosts.items() if neu_hosts.get(h) != k},
                 {h: k for h, k in neu_hosts.items() if hosts.get(h) != k},
-                sorted(set(kunden) - set(namen) - set(fehler)), fehler)
+                sorted(set(kunden) - set(namen) - set(fehler) - geloescht), fehler)
 
     # ---------- Ändern ----------
     def anlegen(self, kennung: str, name: str, url: str, status: str = AKTIV) -> Path:
@@ -281,17 +301,30 @@ class Plattform:
             if not con.execute("UPDATE kunden SET status=?, geaendert=? WHERE kennung=?", (status, _jetzt(), kennung)).rowcount:
                 raise mandanten.MandantenFehler(f"Mandant „{kennung}“ unbekannt")
 
-    def wechseln(self, kennung: str, von: str, nach: str, wer: str) -> None:
-        """Sperren und Entsperren: nur vom erwarteten Status aus, mit Protokoll in derselben Transaktion. Wirkt ab der nächsten Anfrage."""
+    def wechseln(self, kennung: str, von: str, nach: str, wer: str, aktion: str | None = None, erwartet: dict | None = None,
+                 **felder) -> None:
+        """Statuswechsel: nur erlaubte (``UEBERGAENGE``) und nur vom erwarteten Status aus, mit Protokoll in derselben Transaktion. Wirkt ab
+        der nächsten Anfrage. ``felder``: weitere Spalten (frist, ende_am, …), die mit dem Wechsel gelten;
+        ``erwartet``: Spalten, die noch diesen Wert haben müssen (gleichzeitige Kündigung oder Rücknahme)."""
+        if nach not in UEBERGAENGE.get(von, ()):
+            raise mandanten.MandantenFehler(f"Wechsel von „{von}“ zu „{nach}“ ist nicht möglich")
         with self.db(schreiben=True) as con:
-            r = con.execute("SELECT status FROM kunden WHERE kennung=?", (kennung,)).fetchone()
+            r = con.execute("SELECT * FROM kunden WHERE kennung=?", (kennung,)).fetchone()
             if not r:
                 raise mandanten.MandantenFehler(f"Mandant „{kennung}“ unbekannt")
-            if r[0] != von:
-                raise StatusKonflikt(f"Kunde „{kennung}“ ist „{r[0]}“, nicht „{von}“ – bitte neu laden")
-            con.execute("UPDATE kunden SET status=?, geaendert=? WHERE kennung=?", (nach, _jetzt(), kennung))
-            self.protokolliere(con, wer, "gesperrt" if nach == GESPERRT else "entsperrt", kennung)
+            if r["status"] != von:
+                raise StatusKonflikt(f"Kunde „{kennung}“ ist „{r['status']}“, nicht „{von}“ – bitte neu laden")
+            if any(r[f] != w for f, w in (erwartet or {}).items()):
+                raise StatusKonflikt(f"Kunde „{kennung}“ wurde gleichzeitig geändert – bitte neu laden")
+            self.aendern(con, kennung, status=nach, **felder)
+            self.protokolliere(con, wer, aktion or ("gesperrt" if nach == GESPERRT else "entsperrt"), kennung)
         log.info("Kunde „%s“: %s → %s", kennung, von, nach)
+
+    @staticmethod
+    def aendern(con: sqlite3.Connection, kennung: str, **felder) -> None:
+        """Spalten eines Kunden setzen (Namen kommen nur aus dem Programm)."""
+        felder["geaendert"] = _jetzt()
+        con.execute(f"UPDATE kunden SET {', '.join(f'{f}=?' for f in felder)} WHERE kennung=?", (*felder.values(), kennung))
 
     # ---------- Protokoll der Betreiber-Aktionen (P8b-07) ----------
     @staticmethod

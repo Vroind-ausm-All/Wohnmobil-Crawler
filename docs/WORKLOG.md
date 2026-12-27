@@ -6,6 +6,22 @@ Wert „–“.
 
 ---
 
+## Großpaket A – P8b-08, P8c-01, P8c-02: vom Test bis zur Löschung (27.12.2026) · Status: REVIEW
+
+- **Auftrag:** Betreiber: „Großpaket A fertigstellen“ (damit Phase 8c für diese Pakete freigegeben). Zweig vom Integrationszweig (nach PR #77).
+- **Umsetzung:** Lebenszyklus mit festen Übergängen und Fristen (`lebenszyklus.py`, Verzeichnis v4 additiv, Sicherung vorher), Kündigung durch Inhaber
+  oder Betreiber, tägliche Wartung, Löschen nur durch den Betreiber; Datenexport als ZIP (`export.py`), Auskunft nach Art. 15 (`auskunft.py`), Seite
+  „Vertrag & Daten“ (`/konto`); Tarife mit Hinweis bei 80 % und 100 % und schaltbarer harter Grenze (`tarife.py`, Platzhalter). Betreiber-Seite,
+  Kommandozeile und Timer-Vorlage ergänzt. Ausgeliefert: Testzeit aus, harte Grenze aus, kein Standardtarif, Timer nicht eingeschaltet. ADR-080.
+- **QA (qa-security-reviewer):** Freigabe mit Auflagen, nichts Kritisches. Behoben: H1 der Kunde konnte die Kündigung des Betreibers zurücknehmen;
+  H2 die Auskunft enthielt Preisanpassungen und interne Vermerke der Besichtigung (jetzt Positivliste); H3 die Löschsperre übersah ältere Käufe
+  ohne Ankaufsvorgang; H4 ein Export vor der Nur-Lesen-Zeit hob sie auf; M1 Rücknahme während der Wartung; M2 Passwort-Mails überlebten die
+  Löschung; N1/N2 Rückfragen in der Betreiber-Seite. M3 nicht im Code gelöst: Eine laufende App hält die gelöschte Datenbank bis zum Neustart
+  offen – Oberfläche, Kommandozeile und Doku weisen darauf hin. Kein zweiter QA-Durchgang.
+- **Nicht geprüft:** Timer auf einem Server, echter Mailversand, sehr große Exporte und langsame Leitungen hinter Caddy, rechtliche Richtigkeit von Auskunft und Fristen, Windows (CI).
+
+---
+
 ## P8b-07 – Betreiber-Verwaltung (27.12.2026) · Status: REVIEW
 
 - **Auftrag:** Betreiber: „Ja, starte mit P8b-07“. Zweig vom Integrationszweig (nach PR #76).
