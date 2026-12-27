@@ -149,7 +149,6 @@ class Kontext:
         self.cfg, self.db, self.basis, self.token, self.suchlauf = cfg, db, basis, token, suchlauf
         app = cfg.get("app") or {}
         self.team = TeamSpeicher(db, foto_ordner, float(app.get("sitzung_leerlauf_stunden", LEERLAUF_STUNDEN) or 0))
-        self.audit = AuditSpeicher(db)
         self.live = Ereignisse(int(app.get("live_max_je_nutzer", 4)), int(app.get("live_max_gesamt", 40)))
         self.live_lebensdauer, self.live_ping = 300.0, 15.0      # Sekunden; Tests verkürzen
         self.verkauf = VerkaufSpeicher(db, foto_ordner / "anfragen")     # im Fotoordner: mit gesichert
@@ -178,6 +177,7 @@ class Kontext:
         self.env.filters["euro"] = euro
         self.env.filters["tsd"] = tsd
         self.env.filters["stunden"] = stunden_text
+        self.audit = AuditSpeicher(db)                      # zuletzt: scheitert vorher etwas, bleibt keine zweite Verbindung offen
 
     # Bewertung aller Inserate ist teuer → 30 s zwischenspeichern, bei Änderungen verwerfen
     def zeilen(self) -> list[dict]:
@@ -234,7 +234,7 @@ class Kontext:
         if a.get("oeffentliche_url"):
             hosts.add(urlparse(a["oeffentliche_url"]).netloc)
         hosts.update(a.get("erlaubte_hosts") or [])
-        return hosts
+        return {h.lower() for h in hosts}                   # Hostnamen unterscheiden keine Groß-/Kleinschreibung
 
     def app_link(self, pfad: str) -> str | None:
         url = ((self.cfg.get("app") or {}).get("oeffentliche_url") or "").rstrip("/")
@@ -403,7 +403,7 @@ class Anfrage:
 
     def pruefe_host(self):
         """Vor allem anderen (auch vor dem Lesen des Inhalts): nur freigegebene Hostnamen."""
-        if (self.h.headers.get("Host") or "") not in self.k.erlaubte_hosts(self.h.server.server_address[1]):
+        if (self.h.headers.get("Host") or "").strip().lower() not in self.k.erlaubte_hosts(self.h.server.server_address[1]):
             raise Antwort(403, "Dieser Hostname ist nicht freigegeben (config.yaml → app → oeffentliche_url)", grund="zugriff")
 
     def ist_lokal(self) -> bool:
@@ -934,7 +934,7 @@ class Anfrage:
         if self.h.headers.get("Sec-Fetch-Site") == "cross-site":
             raise Antwort(403, f"{was} von fremden Seiten nicht erlaubt", grund="csrf")
         herkunft = self.h.headers.get("Origin")
-        if herkunft and urlparse(herkunft).netloc not in self.k.erlaubte_hosts(self.h.server.server_address[1]):
+        if herkunft and urlparse(herkunft).netloc.lower() not in self.k.erlaubte_hosts(self.h.server.server_address[1]):
             raise Antwort(403, f"{was} von fremden Seiten nicht erlaubt", grund="csrf")
 
     def _mit_sitzung(self, daten: dict, token: str):

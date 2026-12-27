@@ -298,8 +298,8 @@ Klarna, Überweisung; F19 später; F20 Freischaltung durch den Betreiber; F21 Er
 | P8a-02 | P1 | Einrichtungsseite „Eingang“: Adresse, Anleitung je Börse, letzte Mail, Lücken-Warnung, Adresse neu erzeugen | scout-ui-engineer | P8a-01 | DONE (PR #70, ADR-072) |
 | P8a-03 | P2 | mobile.de-Search-API im Pilot mit echtem Händlerzugang je Mandant | source-integrations | Pilotkunde, Bedingungen | BLOCKED (Regel 12) |
 | P8a-04 | P2 | Quellenstatus je Kunde (Eingang je Weg, 7/30 Tage, Lücken) | scout-data-engineer | P8a-01 | DONE (PR #70, ADR-072; Weg „API“ = Abruf über Schnittstelle/Feed) |
-| P8b-01 | P1 | Konto-Mails: Versandmodul, Vorlagen, Warteschlange, SPF/DKIM-Anleitung | windows-bootstrap | F17 (nur Betrieb) | REVIEW (ADR-073; echter Mailanbieter nicht geprüft) |
-| P8b-02 | P1 | `plattform.sqlite` + Mandanten zur Laufzeit (kein Neustart), Übernahme bestehender Mandanten per Migration | scout-data-engineer | – | TODO |
+| P8b-01 | P1 | Konto-Mails: Versandmodul, Vorlagen, Warteschlange, SPF/DKIM-Anleitung | windows-bootstrap | F17 (nur Betrieb) | DONE (PR #71, ADR-073; echter Mailanbieter nicht geprüft) |
+| P8b-02 | P1 | `plattform.sqlite` + Mandanten zur Laufzeit (kein Neustart), Übernahme bestehender Mandanten per Migration | scout-data-engineer | – | REVIEW (ADR-074) |
 | P8b-03 | P1 | Registrierung mit E-Mail-Bestätigung, Zustimmung (versioniert), Freigabe-Modus, Spamschutz | scout-ui-engineer, qa-security-reviewer | P8b-01/02, F16, F20 | TODO |
 | P8b-04 | P1 | Passwort vergessen per Mail (Hash, 1 h, einmalig, keine Kontoaufzählung) | scout-ui-engineer | P8b-01 | TODO |
 | P8b-05 | P1 | Einstellungen in der Oberfläche (Inhaber), Tabelle `einstellungen`, Schema v25 | scout-ui-engineer, scout-data-engineer | – | TODO |

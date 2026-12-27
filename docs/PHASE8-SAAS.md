@@ -26,7 +26,7 @@ https://<kunde>.scout.example.de    App des Kunden (wie heute, Mandant per Hostn
 https://verkaufen.<kunde>…          Ankaufsportal je Kunde (optional, P7-03)
 https://scout.example.de/betrieb    Betreiber-Verwaltung – nur über Tailscale/127.0.0.1
 
-daten/plattform.sqlite              NEU: Kundenverzeichnis, Registrierungen, Tarif/Status, Zustimmungen, Zahlungsereignisse
+mandanten/plattform.sqlite          NEU (P8b-02, ADR-074): Kundenverzeichnis, Registrierungen, Tarif/Status, Zustimmungen, Zahlungsereignisse
 mandanten/<kennung>/daten/…         wie heute: Fachdaten je Kunde, getrennt
 ```
 

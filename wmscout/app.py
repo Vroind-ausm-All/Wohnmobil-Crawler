@@ -12,6 +12,7 @@ import logging
 import secrets
 import sys
 import threading
+import time
 import webbrowser
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
@@ -30,6 +31,7 @@ from .team import lade_team_sicht
 from .web.api import Kontext, bearbeite
 from .web.sicherheit import SICHERHEITS_KOPF
 from . import bewertungsverlauf, datenrechte, kontomail, mandanten
+from .plattform import AKTIV, Plattform
 from .sicherung import sicherung_ordner as _sicherung_ordner
 
 log = logging.getLogger("scout")
@@ -45,14 +47,18 @@ class Suchlauf:
         self.bei_ende: list = []           # Rückrufe mit den bewerteten Zeilen (Cache leeren, WhatsApp …)
         self.stand = {"laeuft": False, "meldung": "", "fehler": None, "ende": None, "neue_treffer": 0, "preissenkungen": 0,
                       "nachfassen": 0, "naechste_auto": None}
-        stand = self.stand
+        lauf = self
 
         class Meldungen(logging.Handler):
-            def emit(self, record):
-                if stand["laeuft"]:
-                    stand["meldung"] = record.getMessage()
+            def emit(self, record):                # nur der eigene Suchlauf-Thread: sonst sähe ein Mandant Meldungen über andere
+                if lauf.stand["laeuft"] and lauf.thread and record.thread == lauf.thread.ident:
+                    lauf.stand["meldung"] = record.getMessage()
 
-        log.addHandler(Meldungen(logging.INFO))
+        self._meldungen = Meldungen(logging.INFO)
+        log.addHandler(self._meldungen)
+
+    def abmelden(self):
+        log.removeHandler(self._meldungen)
 
     def oeffne_datenbank(self) -> Datenbank:
         """Eigene Verbindung; Sicherungsordner aus config.yaml (sicherung -> ordner), nicht der Standard neben der Datenbank."""
@@ -228,33 +234,121 @@ def erstelle_server(cfg: dict, db: Datenbank, basis: Path, port: int = 8765) -> 
 def _kontext(cfg: dict, db: Datenbank, basis: Path) -> tuple[Kontext, Suchlauf]:
     db_pfad = basis / cfg["ausgabe"]["datenbank"]
     suchlauf = Suchlauf(cfg, str(db_pfad), basis)
-    k = Kontext(cfg, db, basis, secrets.token_urlsafe(18), suchlauf, db_pfad.parent / "fotos")
-    suchlauf.bei_ende.append(lambda zeilen: (k.veraendert(), k.whatsapp.neue_treffer(zeilen), k.live.melde("suchlauf")))
-    datenrechte.frist_anwenden(db, cfg, basis, db_pfad.parent / "fotos")      # auch ohne Suchlauf/Import (P1-14a)
+    k = None
+    try:
+        k = Kontext(cfg, db, basis, secrets.token_urlsafe(18), suchlauf, db_pfad.parent / "fotos")
+        suchlauf.bei_ende.append(lambda zeilen: (k.veraendert(), k.whatsapp.neue_treffer(zeilen), k.live.melde("suchlauf")))
+        datenrechte.frist_anwenden(db, cfg, basis, db_pfad.parent / "fotos")      # auch ohne Suchlauf/Import (P1-14a)
+    except BaseException:                                    # Mandanten werden zur Laufzeit geöffnet: nichts liegen lassen (P8b-02)
+        suchlauf.abmelden()
+        if k is not None:
+            k.audit.con.close()
+        raise
     return k, suchlauf
+
+
+class Mandantenwahl:
+    """Hostname → Kontext (P8b-02). Jede Anfrage wird gegen das Kundenverzeichnis geprüft: Wechselt eine Adresse den Kunden oder ist er
+    nicht mehr „aktiv“, landet sie nie beim bisherigen Mandanten. Ein neuer Mandant wird beim ersten Aufruf geöffnet. Ist das Verzeichnis
+    gerade gesperrt, gilt für bekannte Hostnamen die letzte Zuordnung."""
+    PAUSE = 30                           # Sekunden, bis ein Mandant nach einem Fehler erneut geöffnet bzw. dieselbe Störung erneut gemeldet wird
+
+    def __init__(self, grund_cfg: dict, basis: Path, plattform: Plattform):
+        self.cfg, self.basis, self.plattform = grund_cfg, basis, plattform
+        self.lokal: dict[str, Kontext] = {}                      # 127.0.0.1/localhost → Mandant aus --lokal
+        self.nach_host: dict[str, Kontext] = {}
+        self.kontexte: dict[str, tuple[Kontext, Suchlauf]] = {}
+        self.bei_neu = None              # Rückruf(kontext, suchlauf) für später geöffnete Mandanten (Auto-Suche)
+        self._sperre, self._pause = threading.Lock(), {}
+
+    def _pausiert(self, was: str) -> bool:
+        """True, solange die Pause läuft; sonst beginnt sie jetzt."""
+        if self._pause.get(was, 0) > time.monotonic():
+            return True
+        self._pause[was] = time.monotonic() + self.PAUSE
+        return False
+
+    def __call__(self, host: str) -> Kontext | None:
+        if host in self.lokal:
+            return self.lokal[host]
+        if not host or len(host) > 260:
+            return None
+        try:
+            kennung = self.plattform.aktiver_mandant(host)
+        except mandanten.MandantenFehler as e:
+            if not self._pausiert(""):
+                log.error("%s – bekannte Adressen werden nach letztem Stand bedient", e)
+            return self.nach_host.get(host)
+        if kennung is None:
+            self.nach_host.pop(host, None)
+            return None
+        k = self.nach_host.get(host)
+        if k is not None and k.cfg["mandant"]["kennung"] == kennung:
+            return k
+        return self._zuordnen(host, kennung)
+
+    def oeffne(self, cfg: dict) -> Kontext:
+        db = Datenbank(str(self.basis / cfg["ausgabe"]["datenbank"]), str(_sicherung_ordner(cfg, self.basis)), wal=wal_aktiv(cfg))
+        try:
+            k, suchlauf = _kontext(cfg, db, self.basis)
+        except BaseException:
+            db.con.close()
+            raise
+        self.kontexte[cfg["mandant"]["kennung"]] = (k, suchlauf)
+        return k
+
+    def _zuordnen(self, host: str, kennung: str) -> Kontext | None:
+        with self._sperre:                                       # gleichzeitige erste Aufrufe: genau ein Kontext je Mandant
+            offen = self.kontexte.get(kennung)
+            if offen and host in mandanten.hosts(offen[0].cfg):
+                self.nach_host[host] = offen[0]
+                return offen[0]
+            self.nach_host.pop(host, None)                       # gehörte bisher einem anderen Kunden
+            if self._pause.get(kennung, 0) > time.monotonic():
+                return None
+            try:
+                if offen:
+                    raise mandanten.MandantenFehler("neue Adresse – sie gilt nach einem Neustart der App")
+                cfg = mandanten.mandant_cfg(self.cfg, self.basis, kennung)
+                if host not in mandanten.hosts(cfg):
+                    raise mandanten.MandantenFehler("Adresse in mandant.yaml passt nicht zum Kundenverzeichnis – python scout.py mandant abgleich")
+                k = self.oeffne(cfg)
+            except Exception as e:  # noqa: BLE001 – ein fehlerhafter Mandant darf die anderen nicht stören
+                self._pausiert(kennung)
+                log.error("Mandant „%s“ nicht geöffnet: %s", kennung, e, exc_info=not isinstance(e, ValueError))
+                return None
+            self.nach_host[host] = k
+            log.info("Mandant „%s“ geöffnet", kennung)
+            if self.bei_neu:
+                try:
+                    self.bei_neu(*self.kontexte[kennung])
+                except Exception:  # noqa: BLE001 – z. B. ungültige Angaben zur Auto-Suche; die App selbst läuft
+                    log.exception("Mandant „%s“: Auto-Suche nicht gestartet", kennung)
+            return k
 
 
 def erstelle_server_mandanten(grund_cfg: dict, basis: Path, port: int = 8765, lokal: str | None = None) -> HTTPServer:
     """Mandantenbetrieb (G2, ADR-033): je Mandant eigene Datenbank, eigener Kontext (Sperre, Live, Audit, Suchlauf). Der Hostname
     der Anfrage wählt den Mandanten; 127.0.0.1/localhost nur, wenn ``lokal`` einen Mandanten benennt. ``MandantenFehler``,
-    wenn die Mandanten nicht eindeutig sind – dann startet nichts."""
+    wenn die Mandanten nicht eindeutig sind – dann startet nichts. Bestehende Ordner kommen dabei ins Kundenverzeichnis; später
+    angelegte Mandanten öffnet ``Mandantenwahl`` beim ersten Aufruf."""
     liste = mandanten.alle(grund_cfg, basis)
     if lokal and lokal not in {c["mandant"]["kennung"] for c in liste}:
         raise mandanten.MandantenFehler(f"--lokal {lokal}: kein solcher Mandant")
-    nach_host: dict[str, Kontext] = {}
-    kontexte: dict[str, tuple[Kontext, Suchlauf]] = {}
+    plattform = Plattform(grund_cfg, basis)
+    plattform.abgleich()
+    kunden = plattform.kunden()
+    if lokal and kunden[lokal]["status"] != AKTIV:
+        raise mandanten.MandantenFehler(f"--lokal {lokal}: Mandant ist nicht aktiv")
+    wahl = Mandantenwahl(grund_cfg, basis, plattform)
     for cfg in liste:
-        db = Datenbank(str(basis / cfg["ausgabe"]["datenbank"]), str(_sicherung_ordner(cfg, basis)), wal=wal_aktiv(cfg))
-        k, suchlauf = _kontext(cfg, db, basis)
-        kennung = cfg["mandant"]["kennung"]
-        kontexte[kennung] = (k, suchlauf)
-        for h in mandanten.hosts(cfg):
-            nach_host[h] = k
-    server = Server(("127.0.0.1", port), baue_handler(waehle=nach_host.get))
+        if kunden[cfg["mandant"]["kennung"]]["status"] == AKTIV:
+            wahl.nach_host.update(dict.fromkeys(mandanten.hosts(cfg), wahl.oeffne(cfg)))
+    server = Server(("127.0.0.1", port), baue_handler(waehle=wahl))
     if lokal:                                    # erst nach dem Binden: tatsächlicher Port (auch bei Port 0)
         p = server.server_address[1]
-        nach_host[f"127.0.0.1:{p}"] = nach_host[f"localhost:{p}"] = kontexte[lokal][0]
-    server.mandanten = kontexte
+        wahl.lokal[f"127.0.0.1:{p}"] = wahl.lokal[f"localhost:{p}"] = wahl.kontexte[lokal][0]
+    server.mandanten, server.wahl = wahl.kontexte, wahl
     return server
 
 
@@ -271,6 +365,7 @@ def starte_mandanten(grund_cfg: dict, basis: Path, port: int | None = None, loka
         print(f"  {kennung:<16} {k.cfg['mandant']['name']:<28} {', '.join(sorted(mandanten.hosts(k.cfg)))}"
               + (f"  · Auto-Suche alle {auto.stunden:g} h" if auto.stunden > 0 else ""))
         auto.starte()
+    server.wahl.bei_neu = lambda k, suchlauf: AutoSuche(k.cfg, suchlauf).starte()
     kontomail.Versand(grund_cfg, basis).starte()                # nur bei konto_mails.aktiv (P8b-01)
     try:
         server.serve_forever()
