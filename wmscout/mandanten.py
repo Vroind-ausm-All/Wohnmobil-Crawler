@@ -21,7 +21,7 @@ from .schalter import pruefe_eingaenge
 ORDNER = "mandanten"
 KENNUNG = re.compile(r"[a-z0-9][a-z0-9-]{1,30}")
 # Diese Abschnitte bestimmt das Programm je Mandant – in mandant.yaml verboten
-GESPERRT = ("ausgabe", "sicherung", "import", "mandant", "mandanten", "postfach", "konto_mails")
+GESPERRT = ("ausgabe", "sicherung", "import", "mandant", "mandanten", "postfach", "konto_mails", "plattform")
 # Nie von config.yaml erben: Adresse/Hostnamen und Versandwege (sonst sendete ein Mandant über das Konto der Hauptfirma)
 NICHT_ERBEN_APP = ("oeffentliche_url", "erlaubte_hosts")
 AUS_OHNE_EIGENE_ANGABE = ("whatsapp", "email")
@@ -134,6 +134,7 @@ def anlegen(grund_cfg: dict, basis: Path, kennung: str, name: str, url: str) -> 
     ziel = ordner(grund_cfg, basis, kennung)
     if (ziel / "mandant.yaml").exists():
         raise MandantenFehler(f"Mandant „{kennung}“ gibt es schon ({ziel})")
+    name = " ".join((name or "").split())                 # steht auch im Kommentarkopf: ein Zeilenumbruch ergäbe eigene YAML-Einträge
     teile = urlparse(url or "")
     if teile.scheme != "https" or not teile.netloc:
         raise MandantenFehler("Adresse als https://… angeben (ein eigener Hostname je Mandant)")

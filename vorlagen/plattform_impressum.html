@@ -1,0 +1,12 @@
+{% extends "plattform_basis.html" %}
+{% block inhalt %}
+<h1>Impressum</h1>
+<p class="leise">Angaben gemäß § 5 DDG</p>
+<p>{{ impressum.name }}<br>{% for zeile in (impressum.anschrift or "").split("\n") %}{{ zeile }}<br>{% endfor %}</p>
+{% if impressum.vertreten_durch %}<p>Vertreten durch: {{ impressum.vertreten_durch }}</p>{% endif %}
+<dl>
+  <dt>Kontakt</dt><dd>{% if impressum.telefon %}Telefon: {{ impressum.telefon }}<br>{% endif %}E-Mail: {{ impressum.email }}</dd>
+  {% if impressum.register %}<dt>Registereintrag</dt><dd>{{ impressum.register }}</dd>{% endif %}
+  {% if impressum.ust_id %}<dt>Umsatzsteuer-Identifikationsnummer</dt><dd>{{ impressum.ust_id }}</dd>{% endif %}
+</dl>
+{% endblock %}

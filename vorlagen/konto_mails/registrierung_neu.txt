@@ -1,0 +1,8 @@
+Betreff: Neue Registrierung Nr. {{ nr }} wartet auf Freischaltung
+Neue Registrierung Nr. {{ nr }}: {{ firma }}
+
+Ansehen und entscheiden auf dem Server:
+python scout.py registrierung liste
+python scout.py registrierung freigeben {{ nr }}
+
+Diese Mail wurde automatisch versendet.

@@ -1,0 +1,12 @@
+Betreff: Ihr Konto beim Wohnmobil-Scout ist freigeschaltet
+Hallo {{ name }},
+
+Ihr Konto ist freigeschaltet. Unter dieser Adresse erreichen Sie Ihre App:
+{{ link }}
+
+Ihr Anmeldename: {{ name }}
+Ihr Passwort: das bei der Registrierung gewählte
+
+Bitte speichern Sie die Adresse als Lesezeichen.
+
+Diese Mail wurde automatisch versendet.

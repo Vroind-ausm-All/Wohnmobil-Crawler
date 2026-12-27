@@ -127,6 +127,14 @@ class TeamSpeicher:
         self.con.commit()
         return cur.lastrowid
 
+    def inhaber_mit_hash(self, name: str, passwort_hash: str) -> int:
+        """Erster Inhaber eines registrierten Kunden (P8b-03): Das Passwort liegt nur als Hash vor."""
+        if not passwort_hash.startswith("scrypt$"):
+            raise ValueError("kein gültiger Passwort-Hash")
+        cur = self.con.execute("INSERT INTO nutzer (name, rolle, passwort_hash, erstellt_am) VALUES (?,'inhaber',?,?)", (name, passwort_hash, _jetzt()))
+        self.con.commit()
+        return cur.lastrowid
+
     def passwort_setzen(self, name: str, passwort: str) -> bool:
         if len(passwort) < 8:
             raise ValueError("Passwort braucht mindestens 8 Zeichen")
