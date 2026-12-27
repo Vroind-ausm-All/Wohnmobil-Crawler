@@ -550,7 +550,8 @@ def cmd_betrieb(cfg, args):
         else:
             erg = Lebenszyklus(p).loeschen(args.name, KOMMANDOZEILE, args.unterlagen_uebergeben)
             print(f"Kunde „{args.name}“ gelöscht am {erg['geloescht_am'].replace('T', ' ')}. "
-                  + ("Der Kunde erhält eine Bestätigung per Mail." if erg["mail"] else "Es geht KEINE Mail hinaus – bitte die Löschung selbst bestätigen."))
+                  + ("Der Kunde erhält eine Bestätigung per Mail." if erg["mail"] else "Es geht KEINE Mail hinaus – bitte die Löschung selbst bestätigen.")
+                  + "\nApp und Portal neu starten: Bis dahin halten sie die gelöschte Datenbank offen.")
     except (betrieb.BetriebFehler, ValueError) as e:
         sys.exit(f"Betrieb: {e}")
     except OSError as e:

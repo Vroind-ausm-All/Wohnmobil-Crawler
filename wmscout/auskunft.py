@@ -38,15 +38,24 @@ def _json(wert):
         return None
 
 
-def _flach(wert, pfad: str = "") -> list[tuple[str, str]]:
-    """Verschachtelte Eingaben (Besichtigung, Kaufprotokoll) als Zeilen; Unterschriften nur als „vorhanden“."""
-    if isinstance(wert, dict):
-        return [z for k, v in wert.items() for z in _flach(v, f"{pfad} · {k}" if pfad else str(k))]
-    if isinstance(wert, list):
-        return [z for i, v in enumerate(wert, 1) for z in _flach(v, f"{pfad} {i}")]
-    if wert in (None, ""):
-        return []
-    return [(pfad.replace("_", " "), "vorhanden" if isinstance(wert, str) and wert.startswith("data:") else _text(wert))]
+def _aus(quelle, pfad: str):
+    for teil in pfad.split("."):
+        quelle = quelle.get(teil) if isinstance(quelle, dict) else None
+    return quelle
+
+
+# Positivliste (QA H2): Beträge, Preisanpassung, Begründungen und Mängelnotizen sind eigene Kalkulation bzw. interne Vermerke
+_PROTOKOLL = {"verkaeufer.name": "Verkäufer", "verkaeufer.anschrift": "Anschrift", "verkaeufer.telefon": "Telefon",
+              "verkaeufer.eigentum_frei": "Eigentum frei von Rechten Dritter", "verkaeufer.unfall": "Angaben zu Unfällen",
+              "bemerkung": "Bemerkung im Protokoll"}
+_ERFASST = {"vertragsdaten.name": "Name für den Vertrag", "vertragsdaten.anschrift": "Anschrift für den Vertrag",
+            "vertragsdaten.telefon": "Telefon für den Vertrag",
+            "vertragsdaten.email": "E-Mail für den Vertrag", "fahrzeug.fin": "FIN", "fahrzeug.kennzeichen": "Kennzeichen", "fahrzeug.hu_bis": "HU bis",
+            "fahrzeug.gas_bis": "Gasprüfung bis", "fahrzeug.schluessel": "Schlüssel", "km_abgelesen": "Abgelesener Kilometerstand"}
+
+
+def _werte(quelle, namen: dict[str, str]) -> list[tuple[str, str]]:
+    return [(titel, _text(w)) for pfad, titel in namen.items() if (w := _aus(quelle, pfad)) not in (None, "") and not isinstance(w, dict | list)]
 
 
 def _besichtigungen(con: sqlite3.Connection, spalte: str, wert) -> list[dict]:
@@ -54,8 +63,13 @@ def _besichtigungen(con: sqlite3.Connection, spalte: str, wert) -> list[dict]:
     for b in con.execute(f"SELECT * FROM besichtigungen WHERE {spalte}=? ORDER BY id", (wert,)).fetchall():
         zeilen = _felder(b, {"status": "Stand", "termin": "Termin", "adresse": "Adresse", "endpreis": "Vereinbarter Preis (€)", "erstellt_am": "Angelegt am"})
         protokoll = _json(b["protokoll_json"]) or {}
-        zeilen += _flach({k: v for k, v in protokoll.items() if k not in ("ergebnis", "abgeschlossen_von")}, "Protokoll")     # ohne eigene Kalkulation
-        zeilen += _flach(_json(b["daten_json"]) or {}, "Erfasst")
+        daten = _json(b["daten_json"]) or {}
+        zeilen += _werte(protokoll, _PROTOKOLL) + _werte(daten, _ERFASST)
+        if _aus(protokoll, "unterschrift_verkaeufer"):
+            zeilen.append(("Unterschrift des Verkäufers", "vorhanden"))
+        if maengel := [m for m in _aus(daten, "maengel") or [] if isinstance(m, dict) and m.get("key")]:
+            texte = [str(m["key"]).replace("_", " ") + (f" ({m['stufe']})" if m.get("stufe") else "") for m in maengel]
+            zeilen.append(("Festgestellte Mängel", ", ".join(texte)))
         if n := con.execute("SELECT COUNT(*) FROM fotos WHERE besichtigung_id=?", (b["id"],)).fetchone()[0]:
             zeilen.append(("Fotos", str(n)))
         erg.append({"titel": f"Besichtigung Nr. {b['id']}", "zeilen": zeilen})

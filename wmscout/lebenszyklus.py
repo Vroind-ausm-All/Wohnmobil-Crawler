@@ -28,6 +28,10 @@ AKTIONEN = {"sperren": (SCHREIBBAR, GESPERRT), "entsperren": ((GESPERRT,), AKTIV
 PROTOKOLL = {"sperren": "gesperrt", "entsperren": "entsperrt", "aktivieren": "aktiviert", "ueberfaellig": "ueberfaellig"}
 
 
+# Tabelle → Bedingung: Hier stecken Kaufunterlagen, die der Kunde aufbewahren muss
+KAEUFE = {"ankaeufe": "1", "anzeigen": "status='gekauft'", "verkaufsanfragen": "status='gekauft'", "besichtigungen": "endpreis IS NOT NULL"}
+
+
 class LebenszyklusFehler(mandanten.MandantenFehler):
     """Verständliche Meldung; nichts wurde geändert."""
 
@@ -79,7 +83,7 @@ class Lebenszyklus:
         elif aktion == "entsperren" and k["frist"] and k["frist"] >= self.heute().isoformat():
             nach, felder = TEST, {}
         elif k["status"] == GEKUENDIGT:
-            felder["ende_am"] = None                             # Kündigung zurückgenommen
+            felder.update(ende_am=None, ende_von=None)                             # Kündigung zurückgenommen
         self.plattform.wechseln(kennung, k["status"], nach, wer, PROTOKOLL[aktion], **felder)
         return nach
 
@@ -110,17 +114,19 @@ class Lebenszyklus:
             k = con.execute("SELECT status, ende_am FROM kunden WHERE kennung=?", (kennung,)).fetchone()
             if not k or k["status"] not in (*SCHREIBBAR, GESPERRT) or k["ende_am"]:
                 raise StatusKonflikt(f"Kunde „{kennung}“ ist schon gekündigt oder nicht aktiv")
-            self.plattform.aendern(con, kennung, ende_am=tag.isoformat())
+            self.plattform.aendern(con, kennung, ende_am=tag.isoformat(), ende_von=KUNDE if wer == KUNDE else "Betreiber")
             self.plattform.protokolliere(con, wer, "kuendigung", f"{kennung} zum {tag:%d.%m.%Y}")
         log.info("Kunde „%s“ gekündigt zum %s (%s)", kennung, tag, wer)
         return tag.isoformat()
 
     def kuendigung_zuruecknehmen(self, kennung: str, wer: str) -> None:
         with self.plattform.db(schreiben=True) as con:
-            k = con.execute("SELECT status, ende_am FROM kunden WHERE kennung=?", (kennung,)).fetchone()
+            k = con.execute("SELECT status, ende_am, ende_von FROM kunden WHERE kennung=?", (kennung,)).fetchone()
             if not k or not k["ende_am"] or k["status"] not in (*SCHREIBBAR, GESPERRT):
                 raise StatusKonflikt(f"Für „{kennung}“ gibt es keine offene Kündigung")
-            self.plattform.aendern(con, kennung, ende_am=None)
+            if wer == KUNDE and k["ende_von"] != KUNDE:
+                raise LebenszyklusFehler("Der Anbieter hat den Vertrag gekündigt – bitte wenden Sie sich an ihn")
+            self.plattform.aendern(con, kennung, ende_am=None, ende_von=None)
             self.plattform.protokolliere(con, wer, "kuendigung_zurueck", kennung)
 
     # ---------- Fällige Wechsel ----------
@@ -135,7 +141,7 @@ class Lebenszyklus:
             ende, aktion = frist, "test_abgelaufen"
         if ende:
             # Nur-Lesen-Zeit ab dem Wechsel, nicht ab dem Vertragsende: Lief die Wartung eine Weile nicht, verlöre der Kunde sonst Zeit für den Export
-            return GEKUENDIGT, aktion, {"ende_am": ende, "frist": self._in(self.e["loeschen_nach_tagen"])}
+            return GEKUENDIGT, aktion, {"ende_am": ende, "export_am": None, "frist": self._in(self.e["loeschen_nach_tagen"])}
         if k["status"] == UEBERFAELLIG and abgelaufen:
             return GESPERRT, "zahlungsfrist_abgelaufen", {"frist": None}
         return None
@@ -151,7 +157,7 @@ class Lebenszyklus:
         for kennung, k in self.plattform.kunden().items():
             try:
                 if w := self.faelliger_wechsel(k):
-                    self.plattform.wechseln(kennung, k["status"], w[0], AUTOMATISCH, w[1], **w[2])
+                    self.plattform.wechseln(kennung, k["status"], w[0], AUTOMATISCH, w[1], erwartet={"frist": k["frist"], "ende_am": k["ende_am"]}, **w[2])
                     erg["gewechselt"].append((kennung, k["status"], w[0]))
                 elif self.loeschung_faellig(k):
                     erg["loeschen"].append(kennung)
@@ -163,22 +169,22 @@ class Lebenszyklus:
         return erg
 
     # ---------- Löschen ----------
-    def _ankaeufe(self, kennung: str) -> int | None:
-        """Anzahl der Ankäufe (Kaufunterlagen, F10); None: Datenbank nicht lesbar."""
+    def _kaeufe(self, kennung: str) -> int | None:
+        """Anzahl der Käufe mit Unterlagen (F10), auch ältere ohne Ankaufsvorgang; None: Datenbank nicht lesbar."""
         pfad = mandanten.ordner(self.plattform.cfg, self.plattform.basis, kennung) / "daten" / "anzeigen.sqlite"
         if not pfad.is_file():
             return 0
         try:
             with closing(sqlite3.connect(pfad.resolve().as_uri() + "?mode=ro", uri=True, timeout=2)) as con:
-                if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ankaeufe'").fetchone():
-                    return 0
-                return con.execute("SELECT COUNT(*) FROM ankaeufe").fetchone()[0]
+                da = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                return sum(con.execute(f"SELECT COUNT(*) FROM {t} WHERE {b}").fetchone()[0] for t, b in KAEUFE.items() if t in da)
         except sqlite3.Error:
             return None
 
     def unterlagen_offen(self, k: dict) -> bool:
-        """Es gibt Kaufunterlagen (oder das lässt sich nicht feststellen) und der Kunde hat seit Vertragsende keinen Export geladen."""
-        return self._ankaeufe(k["kennung"]) != 0 and not (k["export_am"] and k["ende_am"] and k["export_am"][:10] > k["ende_am"])
+        """Es gibt Kaufunterlagen (oder das lässt sich nicht feststellen) und der Kunde hat in der Nur-Lesen-Zeit keinen
+        Export geladen. Frühere Exporte zählen nicht (``export_am`` wird beim Wechsel geleert): Danach konnten noch Käufe hinzukommen."""
+        return self._kaeufe(k["kennung"]) != 0 and not k["export_am"]
 
     def loeschen(self, kennung: str, wer: str, unterlagen_uebergeben: bool = False) -> dict:
         """Alle Daten des Kunden endgültig löschen. Zuerst gilt „gelöscht“ (nicht mehr erreichbar), dann verschwinden die Dateien, zuletzt
@@ -194,7 +200,7 @@ class Lebenszyklus:
             raise LebenszyklusFehler(f"{ordner} ist eine Verknüpfung – bitte von Hand prüfen")
         if k["status"] == GEKUENDIGT:
             if self.unterlagen_offen(k) and not unterlagen_uebergeben:
-                raise LebenszyklusFehler("Der Kunde hat Ankäufe, aber seit Vertragsende keinen Export geladen. Kaufunterlagen muss er 10 Jahre "
+                raise LebenszyklusFehler("Der Kunde hat Käufe, aber seit Vertragsende keinen Export geladen. Kaufunterlagen muss er 10 Jahre "
                                          "aufbewahren – erst klären, dann mit ausdrücklicher Bestätigung löschen")
             self.plattform.wechseln(kennung, GEKUENDIGT, GELOESCHT, wer, "loeschung_begonnen")
         try:
@@ -245,8 +251,8 @@ class KundenKonto:
             self._stand = self.leben.plattform.kunde(self.kennung) or self._stand
         except mandanten.MandantenFehler as e:
             log.warning("Vertragsstand von „%s“ nicht lesbar, letzter Stand gilt (%s)", self.kennung, e)
-        k = self._stand or {"status": AKTIV, "tarif": None, "frist": None, "ende_am": None, "export_am": None}
-        return {f: k[f] for f in ("status", "tarif", "frist", "ende_am", "export_am")}
+        k = self._stand or {"status": AKTIV, "tarif": None, "frist": None, "ende_am": None, "ende_von": None, "export_am": None}
+        return {f: k[f] for f in ("status", "tarif", "frist", "ende_am", "ende_von", "export_am")}
 
     def tarif(self) -> dict | None:
         return self.leben.tarife["liste"].get(self.stand()["tarif"])

@@ -304,10 +304,10 @@ Klarna, Überweisung; F19 später; F20 Freischaltung durch den Betreiber; F21 Er
 | P8b-04 | P1 | Passwort vergessen per Mail (Hash, 1 h, einmalig, keine Kontoaufzählung) | scout-ui-engineer | P8b-01 | DONE (PR #74, ADR-076) |
 | P8b-05 | P1 | Einstellungen in der Oberfläche (Inhaber), Tabelle `einstellungen`, Schema v26 | scout-ui-engineer, scout-data-engineer | – | DONE (PR #75, ADR-077) |
 | P8b-06 | P2 | Einrichtungsassistent beim ersten Login | scout-ui-engineer | P8b-05, P8a-02 | DONE (PR #76, ADR-078) |
-| P8b-07 | P1 | Betreiber-Verwaltung `/betrieb` ohne Einblick in Fachdaten, Freischalten/Sperren | scout-ui-engineer, qa-security-reviewer | P8b-02 | REVIEW (ADR-079) |
-| P8b-08 | P1 | Kündigung, Datenexport je Mandant, Auskunft nach Art. 15 | scout-data-engineer | P8b-02 | TODO |
-| P8c-01 | P2 | Tarife und Kontingente, Verbrauchsanzeige, weiche/harte Grenzen | acquisition-analyst | P8b-02, F19 | TODO |
-| P8c-02 | P1 | Status-Lebenszyklus Test → aktiv → überfällig → gesperrt → gekündigt → gelöscht | scout-data-engineer | P8b-02 | TODO |
+| P8b-07 | P1 | Betreiber-Verwaltung `/betrieb` ohne Einblick in Fachdaten, Freischalten/Sperren | scout-ui-engineer, qa-security-reviewer | P8b-02 | DONE (PR #77, ADR-079) |
+| P8b-08 | P1 | Kündigung, Datenexport je Mandant, Auskunft nach Art. 15 | scout-data-engineer | P8b-02 | REVIEW (Großpaket A, ADR-080) |
+| P8c-01 | P2 | Tarife und Kontingente, Verbrauchsanzeige, weiche/harte Grenzen | acquisition-analyst | P8b-02, F19 | REVIEW (Großpaket A, ADR-080; Mengen sind Platzhalter bis F19) |
+| P8c-02 | P1 | Status-Lebenszyklus Test → aktiv → überfällig → gesperrt → gekündigt → gelöscht | scout-data-engineer | P8b-02 | REVIEW (Großpaket A, ADR-080) |
 | P8c-03 | P1 | Zahlungsanbieter: gehostete Bezahlseite, Kundenportal, signierte Webhooks | source-integrations, qa-security-reviewer | Anbieterwahl, Konto | BLOCKED (Regel 13, Zahlungsarten entschieden) |
 | P8c-04 | P2 | Rechnungen über den Zahlungsanbieter | source-integrations | P8c-03 | BLOCKED |
 | P8c-05 | P1 | Rechtstexte der Plattform als Vorlagen (AGB, AV-Vertrag mit TOM, Unterauftragsverarbeiter, Datenschutz), versionierte Zustimmung | Orchestrator | – | IN_PROGRESS (Entwürfe in `docs/recht/`, Prüfung durch Anwalt; Zustimmung mit Fassung seit P8b-03, erneute Zustimmung bei neuer Fassung offen) |

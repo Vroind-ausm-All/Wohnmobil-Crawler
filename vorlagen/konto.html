@@ -27,7 +27,8 @@ nav.oben{display:flex;gap:12px;justify-content:flex-end;font-size:14px;flex-wrap
     <p><b>{{ {"test": "Testzeit", "aktiv": "Aktiv", "ueberfaellig": "Zahlung überfällig", "gesperrt": "Gesperrt, nur lesen", "gekuendigt": "Beendet, nur lesen"}.get(stand.status, stand.status) }}</b>{% if tarif %} · Tarif {{ tarif.name }}{% endif %}</p>
     {% if hinweis %}<p>{{ hinweis }}</p>{% endif %}
     {% if stand.status != "gekuendigt" %}
-    {% if stand.ende_am %}<button class="knopf klein" type="button" id="zurueck">Kündigung zurücknehmen</button>
+    {% if stand.ende_am and stand.ende_von != "Kunde" %}<p>Der Anbieter hat den Vertrag gekündigt. Bei Fragen wenden Sie sich bitte an ihn.</p>
+    {% elif stand.ende_am %}<button class="knopf klein" type="button" id="zurueck">Kündigung zurücknehmen</button>
     {% else %}<details><summary>Vertrag kündigen</summary>
       <p>Bis zum Vertragsende ändert sich nichts. Danach können Sie noch {{ fristen.loeschen_nach_tagen }} Tage lesen und exportieren, dann werden alle Daten gelöscht.</p>
       <label>Vertragsende<input type="date" id="ende" value="{{ fruehestens }}" min="{{ fruehestens }}"></label>

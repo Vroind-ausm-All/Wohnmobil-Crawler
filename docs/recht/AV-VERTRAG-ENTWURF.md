@@ -44,7 +44,7 @@ wird; wesentliche Änderungen teilt er mit.
 
 Die Software stellt Funktionen bereit, mit denen der Verantwortliche Betroffenenrechte selbst erfüllt: Widerruf/Löschung einer
 Verkaufsanfrage (auch durch den Verkäufer selbst über den Statuslink des Ankaufsportals), Anonymisierung von Inseraten, Berichtigung
-durch Bearbeiten, Export der Daten. [Auskunft nach Art. 15 als Export je Verkäufer: in Planung, P8b-08.] Darüber hinaus unterstützt
+durch Bearbeiten, Export der Daten. Zusammenstellung der Auskunft nach Art. 15 je Verkäufer. Darüber hinaus unterstützt
 der Auftragsverarbeiter auf Anforderung [gegen Erstattung des Aufwands/unentgeltlich].
 
 ## § 7 Unterstützung bei weiteren Pflichten

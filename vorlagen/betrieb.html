@@ -53,7 +53,7 @@ td,th{text-align:left!important;vertical-align:top;padding:4px 8px 4px 0;border-
   {% if k.ende_am and k.status != "gekuendigt" %}<p>Gekündigt zum {{ tag(k.ende_am) }}.</p>{% endif %}
   {% if k.status == "test" and k.frist %}<p>Testzeit bis {{ tag(k.frist) }}.</p>{% elif k.status == "ueberfaellig" and k.frist %}<p>Zahlungsfrist bis {{ tag(k.frist) }}, danach nur lesen.</p>
   {% elif k.status == "gekuendigt" %}<p>Vertragsende {{ tag(k.ende_am) }}. {% if k.loeschen %}<b>Die Löschung ist fällig.</b>{% else %}Lesen und Export bis {{ tag(k.frist) }}, danach löschen.{% endif %} Letzter Export: {{ tag(k.export_am) }}.</p>
-  {% if k.unterlagen %}<p class="fehler">Der Kunde hat Ankäufe, aber seit Vertragsende keinen Export geladen (Aufbewahrung 10 Jahre).</p>{% endif %}{% endif %}
+  {% if k.unterlagen %}<p class="fehler">Der Kunde hat Käufe, aber seit Vertragsende keinen Export geladen (Aufbewahrung 10 Jahre).</p>{% endif %}{% endif %}
   {% if k.status not in ("wartet", "anlage") %}
   <div class="reihe">
     {% if k.status in ("test", "ueberfaellig", "gekuendigt") %}<button class="knopf klein" type="button" data-aktion="aktivieren">{{ {"test": "Auf aktiv setzen", "ueberfaellig": "Zahlung ist da"}.get(k.status, "Vertrag wieder aufnehmen") }}</button>{% endif %}
@@ -100,8 +100,8 @@ td,th{text-align:left!important;vertical-align:top;padding:4px 8px 4px 0;border-
   jeder('[data-sperren]', function(b, s){
     if(confirm(s.dataset.name + ' sperren?\n\nAlle Zugänge können dann nur noch lesen. Das gilt sofort; laufende Auktionen enden trotzdem zu ihrer Zeit. Es geht keine Nachricht an den Kunden.')) los(b, '/api/kunden/' + s.dataset.kunde + '/sperren');
   });
-  jeder('[data-entsperren]', function(b, s){ if(confirm(s.dataset.name + ' entsperren?')) los(b, '/api/kunden/' + s.dataset.kunde + '/entsperren'); });
-  var FRAGE = {aktivieren: 'auf aktiv setzen? Testzeit, Zahlungsfrist oder Vertragsende entfallen.', ueberfaellig: 'als überfällig eintragen? Der Inhaber sieht einen Hinweis, nach der Zahlungsfrist ist nur noch Lesen möglich.',
+  jeder('[data-entsperren]', function(b, s){ if(confirm(s.dataset.name + ' entsperren?\n\nEine noch laufende Testzeit gilt weiter; ist sie abgelaufen, wird der Kunde aktiv ohne Frist.')) los(b, '/api/kunden/' + s.dataset.kunde + '/entsperren'); });
+  var FRAGE = {aktivieren: 'auf aktiv setzen? Testzeit, Zahlungsfrist bzw. ein schon eingetretenes Vertragsende entfallen. Eine noch offene Kündigung bleibt bestehen.', ueberfaellig: 'als überfällig eintragen? Der Inhaber sieht einen Hinweis, nach der Zahlungsfrist ist nur noch Lesen möglich.',
     'kuendigung-zurueck': ': Kündigung zurücknehmen?'};
   function kunde(s, was){ return '/api/kunden/' + s.dataset.kunde + '/' + was; }
   jeder('[data-aktion]', function(b, s){ if(confirm(s.dataset.name + ' ' + FRAGE[b.dataset.aktion])) los(b, kunde(s, b.dataset.aktion)); });
@@ -112,10 +112,10 @@ td,th{text-align:left!important;vertical-align:top;padding:4px 8px 4px 0;border-
     if(confirm(s.dataset.name + ' zum ' + t[2] + '.' + t[1] + '.' + t[0] + ' kündigen?\n\nDanach ist nur noch Lesen und Exportieren möglich, später werden die Daten gelöscht. Es geht keine Nachricht an den Kunden.')) los(b, kunde(s, 'kuendigen'), {ende: ende});
   });
   jeder('[data-loeschen]', function(b, s){
-    if(b.dataset.unterlagen && !confirm('Der Kunde hat Ankäufe, aber seit Vertragsende keinen Export geladen.\n\nSind die Kaufunterlagen übergeben oder ist mit dem Kunden geklärt, dass sie nicht mehr gebraucht werden?')) return;
+    if(b.dataset.unterlagen && !confirm('Der Kunde hat Käufe, aber seit Vertragsende keinen Export geladen.\n\nSind die Kaufunterlagen übergeben oder ist mit dem Kunden geklärt, dass sie nicht mehr gebraucht werden?')) return;
     var k = prompt('Alle Daten von ' + s.dataset.name + ' endgültig löschen?\n\nDas lässt sich nicht rückgängig machen. Zur Bestätigung die Kennung „' + s.dataset.kunde + '“ eingeben:');
     if(k !== null) los(b, kunde(s, 'loeschen'), {bestaetigt: k.trim(), unterlagen_uebergeben: !!b.dataset.unterlagen},
-      function(x){ alert('Gelöscht.' + (x.mail ? ' Der Kunde erhält eine Bestätigung per E-Mail.' : ' Es geht KEINE E-Mail hinaus. Bitte dem Kunden die Löschung selbst bestätigen.')); });
+      function(x){ alert('Gelöscht.' + (x.mail ? ' Der Kunde erhält eine Bestätigung per E-Mail.' : ' Es geht KEINE E-Mail hinaus. Bitte dem Kunden die Löschung selbst bestätigen.') + '\n\nBitte App und Ankaufsportal neu starten: Bis dahin halten sie die gelöschte Datenbank offen.'); });
   });
   var w = document.getElementById('wartung'); if(w) w.onclick = function(){ los(w, '/api/wartung'); };
   jeder('[data-freigeben]', function(b, s){

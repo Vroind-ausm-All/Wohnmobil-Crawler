@@ -54,9 +54,11 @@ SCHRITTE = {
         "CREATE TABLE protokoll (id INTEGER PRIMARY KEY AUTOINCREMENT, zeit TEXT NOT NULL, wer TEXT NOT NULL, aktion TEXT NOT NULL, objekt TEXT)",
         "CREATE TRIGGER protokoll_nur_anfuegen_u BEFORE UPDATE ON protokoll BEGIN SELECT RAISE(ABORT, 'Protokoll ist nur anfügbar'); END",
         "CREATE TRIGGER protokoll_nur_anfuegen_d BEFORE DELETE ON protokoll BEGIN SELECT RAISE(ABORT, 'Protokoll ist nur anfügbar'); END"),
-    # Lebenszyklus (P8c-02): ``frist`` = Ende von Testzeit, Zahlungsfrist oder Nur-Lesen-Zeit je nach Status; ``ende_am`` = letzter Vertragstag
+    # Lebenszyklus (P8c-02): ``frist`` = Ende von Testzeit, Zahlungsfrist oder Nur-Lesen-Zeit je nach Status; ``ende_am`` = letzter
+    # Vertragstag, ``ende_von`` = wer gekündigt hat (der Kunde nimmt nur seine eigene Kündigung zurück)
     4: ("ALTER TABLE kunden ADD COLUMN frist TEXT", "ALTER TABLE kunden ADD COLUMN ende_am TEXT",
-        "ALTER TABLE kunden ADD COLUMN export_am TEXT", "ALTER TABLE kunden ADD COLUMN geloescht_am TEXT"),
+        "ALTER TABLE kunden ADD COLUMN ende_von TEXT", "ALTER TABLE kunden ADD COLUMN export_am TEXT",
+        "ALTER TABLE kunden ADD COLUMN geloescht_am TEXT"),
 }
 SCHEMA = max(SCHRITTE)
 
@@ -299,17 +301,21 @@ class Plattform:
             if not con.execute("UPDATE kunden SET status=?, geaendert=? WHERE kennung=?", (status, _jetzt(), kennung)).rowcount:
                 raise mandanten.MandantenFehler(f"Mandant „{kennung}“ unbekannt")
 
-    def wechseln(self, kennung: str, von: str, nach: str, wer: str, aktion: str | None = None, **felder) -> None:
+    def wechseln(self, kennung: str, von: str, nach: str, wer: str, aktion: str | None = None, erwartet: dict | None = None,
+                 **felder) -> None:
         """Statuswechsel: nur erlaubte (``UEBERGAENGE``) und nur vom erwarteten Status aus, mit Protokoll in derselben Transaktion. Wirkt ab
-        der nächsten Anfrage. ``felder``: weitere Spalten (frist, ende_am, …), die mit dem Wechsel gelten."""
+        der nächsten Anfrage. ``felder``: weitere Spalten (frist, ende_am, …), die mit dem Wechsel gelten;
+        ``erwartet``: Spalten, die noch diesen Wert haben müssen (gleichzeitige Kündigung oder Rücknahme)."""
         if nach not in UEBERGAENGE.get(von, ()):
             raise mandanten.MandantenFehler(f"Wechsel von „{von}“ zu „{nach}“ ist nicht möglich")
         with self.db(schreiben=True) as con:
-            r = con.execute("SELECT status FROM kunden WHERE kennung=?", (kennung,)).fetchone()
+            r = con.execute("SELECT * FROM kunden WHERE kennung=?", (kennung,)).fetchone()
             if not r:
                 raise mandanten.MandantenFehler(f"Mandant „{kennung}“ unbekannt")
-            if r[0] != von:
-                raise StatusKonflikt(f"Kunde „{kennung}“ ist „{r[0]}“, nicht „{von}“ – bitte neu laden")
+            if r["status"] != von:
+                raise StatusKonflikt(f"Kunde „{kennung}“ ist „{r['status']}“, nicht „{von}“ – bitte neu laden")
+            if any(r[f] != w for f, w in (erwartet or {}).items()):
+                raise StatusKonflikt(f"Kunde „{kennung}“ wurde gleichzeitig geändert – bitte neu laden")
             self.aendern(con, kennung, status=nach, **felder)
             self.protokolliere(con, wer, aktion or ("gesperrt" if nach == GESPERRT else "entsperrt"), kennung)
         log.info("Kunde „%s“: %s → %s", kennung, von, nach)

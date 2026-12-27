@@ -198,7 +198,7 @@ class Warteschlange:
         """Kunde gelöscht (P8b-08): keine Adressen, Links und Prüfwerte seiner Mails behalten."""
         if self.pfad.exists():
             with self._db() as con:
-                con.execute("DELETE FROM konto_mails WHERE mandant=?", (mandant,))
+                con.execute("DELETE FROM konto_mails WHERE mandant IN (?, ?)", (mandant, f"{mandant}/passwort"))
 
     def leeren(self) -> None:
         """Versand ausgeschaltet: nichts mehr senden und keine Adressen und Links liegen lassen (QA M2)."""

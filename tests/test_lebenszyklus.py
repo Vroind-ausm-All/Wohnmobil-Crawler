@@ -202,6 +202,7 @@ def test_loeschen_entfernt_alles_und_nur_diesen_kunden(app, srv, grund, tmp_path
     c = Client(port, host="eins.scout.example.de").anmelden(GUT["name"], GUT["passwort"])
     assert c("POST", "/api/verkaufsanfrage", VA)[0] == 200
     mails = kontomail.Warteschlange(tmp_path)
+    mails.einreihen("passwort", "mitarbeiter@example.de", {"name": "M", "firma": "Eins", "link": "https://x.test/#t"}, mandant="eins/passwort")
     mails.einreihen("einladung", "mitarbeiter@example.de", {"name": "M", "firma": "Eins", "link": "https://x.test/#t", "eingeladen_von": "A"}, mandant="eins")
     leben = Lebenszyklus(p, heute)
     leben.tag = heute.tag = date.today()
@@ -216,7 +217,7 @@ def test_loeschen_entfernt_alles_und_nur_diesen_kunden(app, srv, grund, tmp_path
     with sqlite3.connect(mails.pfad) as con:
         zeilen = con.execute("SELECT mandant, art, an FROM konto_mails").fetchall()
     con.close()
-    assert ("_plattform", "geloescht", "eins@example.de") in zeilen and not [z for z in zeilen if z[0] == "eins"]
+    assert ("_plattform", "geloescht", "eins@example.de") in zeilen and not [z for z in zeilen if z[0].startswith("eins")]
     betreff, text = kontomail.erstelle(tmp_path, "geloescht", {"name": "Anna", "firma": "Eins GmbH", "datum": "01.02.2027"})
     assert "gelöscht" in betreff and "Eins GmbH" in text
     with pytest.raises(LebenszyklusFehler):
@@ -263,12 +264,48 @@ def test_kaufunterlagen_verhindern_unbemerktes_loeschen(leben, heute, tmp_path):
     beenden(leben, heute)
     k = p.kunde("firma-a")
     assert leben.unterlagen_offen(k) and not leben.unterlagen_offen({**k, "export_am": "2027-01-20T10:00:00"})
-    assert leben.unterlagen_offen({**k, "export_am": "2027-01-09T10:00:00"})                             # Export vor Vertragsende zählt nicht
     with pytest.raises(LebenszyklusFehler, match="Export"):
         leben.loeschen("firma-a", "Chef")
     assert status(leben) == GEKUENDIGT and (p.wurzel / "firma-a").exists()
     leben.loeschen("firma-a", "Chef", unterlagen_uebergeben=True)
     assert not (p.wurzel / "firma-a").exists()
+
+
+@pytest.mark.parametrize("sql", [
+    "INSERT INTO anzeigen (id, status) VALUES ('ka-1', 'gekauft')",
+    "INSERT INTO besichtigungen (anzeige_id, status, endpreis, basis_json, erstellt_am) VALUES ('ka-1', 'abgeschlossen', 20000, '{}', '2026-01-01')"])
+def test_kaeufe_ohne_ankaufsvorgang_zaehlen(leben, tmp_path, sql):
+    """QA H3: Altbestand vor den Ankaufsvorgängen."""
+    m = mandanten.mandant_cfg(leben.plattform.cfg, tmp_path, "firma-a")
+    db = Datenbank(str(tmp_path / m["ausgabe"]["datenbank"]))
+    assert not leben.unterlagen_offen(leben.plattform.kunde("firma-a"))
+    db.con.execute(sql)
+    db.con.commit()
+    db.con.close()
+    assert leben.unterlagen_offen(leben.plattform.kunde("firma-a"))
+
+
+def test_export_vor_dem_nur_lesen_zaehlt_nicht(leben, heute):
+    """QA H4: Bis zur Wartung konnte der Kunde noch kaufen."""
+    p = leben.plattform
+    leben.kuendigen("firma-a", "Chef", heute().isoformat(), sofort=True)
+    heute.weiter(1)
+    KundenKonto(p, "firma-a", heute).export_merken()
+    assert p.kunde("firma-a")["export_am"]
+    heute.weiter(10)
+    leben.wartung()
+    assert status(leben) == GEKUENDIGT and p.kunde("firma-a")["export_am"] is None
+
+
+def test_ruecknahme_waehrend_der_wartung_gewinnt(leben, heute, monkeypatch):
+    """QA M1"""
+    p = leben.plattform
+    leben.kuendigen("firma-a", "Chef", heute().isoformat(), sofort=True)
+    heute.weiter(1)
+    stand = p.kunden()
+    leben.kuendigung_zuruecknehmen("firma-a", "Chef")
+    monkeypatch.setattr(p, "kunden", lambda: stand)
+    assert leben.wartung() == {"gewechselt": [], "loeschen": [], "fehler": []} and status(leben) == AKTIV
 
 
 def test_verknuepfung_wird_nicht_geloescht(leben, heute, tmp_path):
@@ -369,6 +406,18 @@ def test_kuendigen_und_export_in_der_app_auch_gesperrt(app, srv):
     assert not any("Anna" in f"{z['wer']}{z['objekt']}" for z in p.protokoll())                          # keine Namen von Mitarbeitern
 
 
+def test_kunde_nimmt_kuendigung_des_betreibers_nicht_zurueck(app, srv):
+    """QA H1"""
+    p = srv.kontext.plattform
+    anna = Client(app.server_address[1], host="a.test").anmelden("Geheimname Anna")
+    srv.kontext.leben.kuendigen("firma-a", "Chef", date.today().isoformat(), sofort=True)
+    html = anna("GET", "/konto")[1]
+    assert 'id="zurueck"' not in html and "Der Anbieter hat den Vertrag gekündigt" in html
+    assert anna("POST", "/api/konto/kuendigung-zurueck", {})[0] == 400 and p.kunde("firma-a")["ende_am"]
+    srv.kontext.leben.kuendigung_zuruecknehmen("firma-a", "Chef")
+    assert p.kunde("firma-a")["ende_am"] is None
+
+
 def test_gekuendigter_kunde_liest_und_exportiert(app, srv):
     port, p = app.server_address[1], srv.kontext.plattform
     anna = Client(port, host="a.test").anmelden("Geheimname Anna")
@@ -398,6 +447,25 @@ def test_auskunft_zu_einer_person(app):
     assert anna("GET", "/auskunft?suche=VA-1999-0001")[0] == 404 and anna("GET", "/auskunft")[0] == 404
     bert = Client(port, host="b.test").anmelden("Bert")
     assert bert("GET", f"/auskunft?suche={a['referenz']}")[0] == 404
+
+
+def test_auskunft_ohne_interne_angaben_der_besichtigung(app):
+    """QA H2: nur ausdrücklich benannte Felder; Kalkulation, Vermerke und unbekannte Felder nie."""
+    k = app.mandanten["firma-a"][0]
+    anna = Client(app.server_address[1], host="a.test").anmelden("Geheimname Anna")
+    a = anna("POST", "/api/verkaufsanfrage", VA)[1]
+    daten = {"anpassung": {"betrag": 1234, "grund": "Marge GEHEIM"}, "maengel": [{"key": "boden_weich", "stufe": "mittel", "betrag": 7777, "notiz": "GEHEIM"}],
+             "fahrzeug": {"fin": "WF0XXX"}, "vertragsdaten": {"anschrift": "Weg 5", "preis": 7778}, "neues_feld": "GEHEIM"}
+    protokoll = {"begruendung_unvollstaendig": "GEHEIM", "abgeschlossen_von": "Geheimname Anna", "ergebnis": {"max_ek": 7779}, "bemerkung": "zwei Schlüssel",
+                 "verkaeufer": {"name": "Erika Beispiel", "extra": "GEHEIM"}, "unterschrift_verkaeufer": "data:image/png;base64,AAAA"}
+    k.db.con.execute("INSERT INTO besichtigungen (anfrage_id, anzeige_id, status, endpreis, daten_json, protokoll_json, basis_json, erstellt_am) "
+                     "VALUES (?, '', 'abgeschlossen', 20000, ?, ?, '{\"max_ek\": 7779}', '2027-01-01')", (a["id"], json.dumps(daten), json.dumps(protokoll)))
+    k.db.con.commit()
+    html = anna("GET", f"/auskunft?suche={a['referenz']}")[1]
+    for drin in ("WF0XXX", "Weg 5", "zwei Schlüssel", "boden weich (mittel)", "20000", "Unterschrift des Verkäufers"):
+        assert drin in html, drin
+    for nie in ("GEHEIM", "Geheimname", "1234<", "777", "base64"):
+        assert nie not in html, nie
 
 
 def test_auskunft_nach_widerruf_verbindet_keine_fremden(app):
@@ -514,7 +582,7 @@ def test_gestoertes_verzeichnis_sperrt_nichts(tarif_app, monkeypatch):
     k.konto.pruefe_neu(k.db.con, *tarife.GRENZEN)
     assert k.konto.hinweis() is None
     a = tarif_app.mandanten["firma-a"][0]
-    a.konto._stand = {"status": AKTIV, "tarif": "klein", "frist": None, "ende_am": None, "export_am": None}
+    a.konto._stand = {"status": AKTIV, "tarif": "klein", "frist": None, "ende_am": None, "ende_von": None, "export_am": None}
     if tarif_app.hart:
         with pytest.raises(Kontingent):
             a.konto.pruefe_neu(a.db.con, "nutzer")                                                      # letzter bekannter Stand
