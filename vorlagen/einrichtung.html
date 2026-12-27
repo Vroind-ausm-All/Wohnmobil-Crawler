@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#24524a">
+<link rel="icon" href="/static/icon-192.png">
+<title>Einrichtung – {{ firma }}</title>
+<link rel="stylesheet" href="/static/mobil.css">
+<style>
+main{max-width:640px;margin:0 auto;padding:16px}
+.schritte{display:flex;gap:8px;list-style:none;padding:0;margin:12px 0 20px} .schritte li{flex:1}
+.schritte a{display:block;padding:8px 2px;border-top:4px solid var(--line);color:var(--mute);text-decoration:none;font-size:14px}
+.schritte .da a{border-color:var(--akzent)} .schritte [aria-current] {color:var(--ink);font-weight:600}
+.link{word-break:break-all;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px}
+.fehler:empty,.ok:empty{display:none} .ok{color:var(--gruen,#2f7d32)}
+.unten{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0 8px} .unten .primaer{flex:1 1 200px}
+.spaeter{background:none;border:0;padding:8px 0;color:inherit;text-decoration:underline;font:inherit;font-size:14px;cursor:pointer}
+</style>
+</head>
+<body>
+<main>
+  <h1>{{ 'Willkommen bei CampRCrawlR' if schritt == 1 else 'Einrichtung' }}</h1>
+  <ol class="schritte" aria-label="Schritte">{% for n in schritte %}
+    <li{{ ' class=da' if erledigt[loop.index0] }}><a href="/einrichtung?schritt={{ loop.index }}"{{ ' aria-current=step' if loop.index == schritt }}>{{ n }}{% if erledigt[loop.index0] %} ✓{% endif %}</a></li>{% endfor %}
+  </ol>
+
+  {% if schritt in (1, 2) %}
+  <h2>{{ 'Ihre Firma' if schritt == 1 else 'Ihr Standort' }}</h2>
+  <p>{{ 'Diese Angaben stehen in Ihren Anschreiben und Vertragsentwürfen.' if schritt == 1 else 'Von hier aus werden Entfernungen und Abholkosten berechnet.' }}</p>
+  <form id="angaben" class="karte" novalidate>
+    {% for f in felder %}
+    <label for="f-{{ loop.index }}">{{ f.name }}</label>
+    <input id="f-{{ loop.index }}" name="{{ f.schluessel }}" value="{{ f.wert }}" maxlength="{{ f.bis }}"{{ ' inputmode=numeric' if f.typ == 'plz' }}{{ ' type=tel' if f.name == 'Telefon' }} autocomplete="off" aria-describedby="e-{{ loop.index }}">
+    <p class="fehler" id="e-{{ loop.index }}" data-fuer="{{ f.schluessel }}" role="alert"></p>
+    {% endfor %}
+  </form>
+  {% elif schritt == 3 %}
+  <h2>Inserate per Mail empfangen</h2>
+  <p>Legen Sie bei den Börsen Suchagenten an und leiten Sie deren Mails an Ihre persönliche Adresse weiter. Neue Inserate erscheinen dann in Ihrer Ankaufsliste.</p>
+  {% if m.hinweis %}<p class="karte">{{ m.hinweis }}</p>
+  {% elif m.adresse %}
+  <p class="link" id="adresse">{{ m.adresse }}</p>
+  <button class="knopf klein" type="button" data-kopieren="adresse">Adresse kopieren</button>
+  {% if not m.postfach_aktiv %}<p class="leise">Das Postfach ist noch ausgeschaltet. Mails werden abgeholt, sobald der Betreiber es einschaltet.</p>{% endif %}
+  {% else %}<button class="knopf" type="button" id="adresse-anlegen">Eingangsadresse anlegen</button>{% endif %}
+  <h3>So geht es</h3>
+  {% for a in m.anleitungen %}<details class="karte"><summary>{{ a.name }}: Suchagent anlegen</summary><ol>{% for s in a.schritte %}<li>{{ s }}</li>{% endfor %}</ol></details>{% endfor %}
+  {% for a in m.weiterleitung %}<details class="karte"><summary>Weiterleitung: {{ a.name }}</summary><ol>{% for s in a.schritte %}<li>{{ s }}</li>{% endfor %}</ol></details>{% endfor %}
+  <p class="leise">{{ m.datenschutz }} Die Anleitung finden Sie später unter „Eingang“.</p>
+  {% else %}
+  <h2>Ihr Team</h2>
+  {% if nutzer %}
+  <p>Laden Sie Kollegen ein. Jeder legt sein Passwort über den Link selbst fest. Arbeiten Sie allein, schließen Sie die Einrichtung einfach ab.</p>
+  <ul id="team">{% for n in nutzer %}<li>{{ n.name }} ({{ rollen[n.rolle] }}){{ ' – gesperrt' if not n.aktiv }}</li>{% endfor %}</ul>
+  <form id="einladen" class="karte">
+    <label>Name<input name="name" required maxlength="60" autocomplete="off"></label>
+    <label>Rolle<select name="rolle"><option value="mitarbeiter">{{ rollen.mitarbeiter }}</option><option value="inhaber">{{ rollen.inhaber }}</option></select></label>
+    {% if mailversand %}<label>E-Mail (optional, schickt den Link zu)<input name="email" type="email" maxlength="254" autocomplete="off"></label>{% endif %}
+    <p><button class="knopf" type="submit">Einladungslink erstellen</button></p>
+    <p class="fehler" data-fehler role="alert"></p>
+  </form>
+  <div id="einladung" class="karte" hidden>
+    <p>Link für <b data-name></b>, 7 Tage und nur einmal gültig. Er wird nur jetzt angezeigt:</p>
+    <p class="link" id="link"></p>
+    <button class="knopf klein" type="button" data-kopieren="link">Link kopieren</button>
+    <p class="ok" data-mail role="status"></p><p class="fehler" data-hinweise></p>
+  </div>
+  {% else %}<p>Es gibt noch keine Zugänge. Den ersten legen Sie unter <a href="/zugaenge">Zugänge</a> an; danach ist für die App eine Anmeldung nötig.</p>{% endif %}
+  {% endif %}
+
+  <p class="fehler" id="meldung" role="alert"></p>
+  <div class="unten">
+    {% if schritt > 1 %}<a class="knopf" href="/einrichtung?schritt={{ schritt - 1 }}">Zurück</a>{% endif %}
+    {% if schritt in (1, 2) %}<button class="knopf primaer" type="submit" form="angaben">Speichern und weiter</button>
+    {% else %}<button class="knopf primaer" type="button" data-weiter>{{ 'Weiter' if schritt == 3 else 'Einrichtung abschließen' }}</button>{% endif %}
+  </div>
+  {% if schritt in (1, 2) %}<button class="spaeter" type="button" data-weiter>Schritt überspringen</button> · {% endif %}
+  <button class="spaeter" type="button" id="spaeter">Später fortsetzen</button>
+</main>
+<script>
+(function(){
+  var TOKEN = {{ token|tojson }}, SCHRITT = {{ schritt }}, meldung = document.getElementById('meldung');
+  function api(url, d){
+    return fetch(url, {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json','X-Scout-Token':TOKEN}, body:JSON.stringify(d)}).then(function(r){
+      if(r.status === 401){ location.href = '/login?weiter=%2Feinrichtung'; throw new Error('Bitte anmelden'); }
+      return r.json().catch(function(){ return {}; }).then(function(x){
+        if(!r.ok){ var e = new Error(x.fehler || ('Fehler ' + r.status)); e.status = r.status; e.daten = x; throw e; }
+        return x;
+      });
+    });
+  }
+  function zeige(e){ meldung.textContent = e.message; }
+  function weiter(){
+    var letzter = SCHRITT === {{ schritte|length }};
+    return api('/api/einrichtung', letzter ? {schritt: SCHRITT, stand: 'fertig'} : {schritt: SCHRITT + 1, stand: 'offen'})
+      .then(function(){ location.href = letzter ? '/' : '/einrichtung?schritt=' + (SCHRITT + 1); });
+  }
+  document.querySelectorAll('[data-weiter]').forEach(function(b){ b.onclick = function(){ weiter().catch(zeige); }; });
+  document.getElementById('spaeter').onclick = function(){ api('/api/einrichtung', {schritt: SCHRITT, stand: 'spaeter'}).then(function(){ location.href = '/'; }, zeige); };
+  document.querySelectorAll('[data-kopieren]').forEach(function(b){ b.onclick = function(){
+    var t = document.getElementById(b.dataset.kopieren).textContent.trim();
+    (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function(){ b.textContent = 'Kopiert'; }, function(){ meldung.textContent = 'Bitte den Text markieren und kopieren.'; });
+  }; });
+  var f = document.getElementById('angaben');
+  if(f) f.onsubmit = function(e){
+    e.preventDefault(); meldung.textContent = ''; var werte = {};
+    f.querySelectorAll('input').forEach(function(i){ werte[i.name] = i.value; i.removeAttribute('aria-invalid'); });
+    f.querySelectorAll('.fehler').forEach(function(p){ p.textContent = ''; });
+    api('/api/einstellungen', {werte: werte}).then(weiter).catch(function(err){
+      var felder = (err.daten || {}).felder || {}, erstes = null;
+      f.querySelectorAll('input').forEach(function(i){
+        if(!felder[i.name]) return;
+        f.querySelector('[data-fuer="' + i.name + '"]').textContent = felder[i.name]; i.setAttribute('aria-invalid', 'true'); erstes = erstes || i;
+      });
+      if(erstes) erstes.focus(); else zeige({message: felder[''] || err.message});
+    });
+  };
+  var a = document.getElementById('adresse-anlegen');
+  if(a) a.onclick = function(){ a.disabled = true; api('/api/eingang/adresse', {neu: false}).then(function(){ location.reload(); }, function(e){ a.disabled = false; zeige(e); }); };
+  var ein = document.getElementById('einladen');
+  function einladen(erneut){
+    var fehler = ein.querySelector('[data-fehler]'), knopf = ein.querySelector('button'); fehler.textContent = ''; knopf.disabled = true;
+    api('/api/nutzer/einladen', {name: ein.elements.name.value, rolle: ein.rolle.value, telefon: '', email: ein.email ? ein.email.value : '', erneut: erneut}).then(function(d){
+      var box = document.getElementById('einladung'); knopf.disabled = false;
+      box.querySelector('[data-name]').textContent = d.name; document.getElementById('link').textContent = d.link;
+      box.querySelector('[data-kopieren]').textContent = 'Link kopieren';
+      box.querySelector('[data-mail]').textContent = d.mail_eingereiht ? 'Die Einladung wird per Mail verschickt. Kommt sie nicht an, den Link selbst weitergeben.' : '';
+      box.querySelector('[data-hinweise]').textContent = d.hinweise.join(' ');
+      box.hidden = false;
+      if(!erneut){ var li = document.createElement('li'); li.textContent = d.name + ' (eingeladen)'; document.getElementById('team').appendChild(li); }
+      ein.reset(); box.scrollIntoView({block:'nearest'});
+    }, function(err){
+      knopf.disabled = false;
+      if(err.status === 409 && err.daten && err.daten.vorhanden && !erneut && confirm(err.message)) return einladen(true);
+      fehler.textContent = err.message;
+    });
+  }
+  if(ein) ein.onsubmit = function(e){ e.preventDefault(); einladen(false); };
+})();
+</script>
+</body>
+</html>

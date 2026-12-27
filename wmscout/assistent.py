@@ -1,0 +1,61 @@
+"""Einrichtungsassistent beim ersten Login (P8b-06, ADR-078): Firmendaten → Standort → Eingang → Team.
+
+Der Assistent hat keine eigene Datenhaltung: Jeder Schritt speichert über die vorhandenen Wege (Einstellungen, Eingangsadresse, Einladung).
+Gemerkt wird je Firma nur, wo es weitergeht (ein Eintrag in ``einstellungen``, kein Wert für die Konfiguration).
+"""
+from __future__ import annotations
+
+import json
+from datetime import datetime
+
+from .firmeneinstellungen import ASSISTENT
+
+SCHRITTE = ("Firmendaten", "Standort", "Eingang", "Team")
+FELDER = {1: ("anschreiben.firma", "anschreiben.ansprechpartner", "anschreiben.telefon"), 2: ("anschreiben.plz", "anschreiben.ort")}
+STAENDE = ("offen", "spaeter", "fertig")
+
+
+def lies(con) -> dict | None:
+    """{"schritt": 1–4, "stand": …} oder ``None``: noch nie geöffnet (oder Eintrag unlesbar)."""
+    r = con.execute("SELECT wert FROM einstellungen WHERE schluessel=?", (ASSISTENT,)).fetchone()
+    try:
+        w = json.loads(r[0]) if r else None
+    except ValueError:
+        return None
+    if isinstance(w, dict) and type(w.get("schritt")) is int and 1 <= w["schritt"] <= len(SCHRITTE) and w.get("stand") in STAENDE:
+        return {"schritt": w["schritt"], "stand": w["stand"]}
+    return None
+
+
+def merke(db, schritt, stand, nutzer_id: int | None) -> dict:
+    """Ohne ``schritt`` bleibt der bisherige. Einmal abgeschlossen bleibt abgeschlossen: Wer später noch etwas nachsieht, wird beim nächsten
+    Öffnen der App nicht wieder hierher geleitet. ``ValueError`` bei unbekannten Angaben."""
+    bisher = lies(db.con) or {"schritt": 1, "stand": "offen"}
+    if schritt is None:
+        schritt = bisher["schritt"]
+    if type(schritt) is not int or not 1 <= schritt <= len(SCHRITTE) or stand not in STAENDE:
+        raise ValueError("Unbekannter Schritt")
+    neu = {"schritt": schritt, "stand": "fertig" if bisher["stand"] == "fertig" else stand}
+    with db.transaktion():
+        db.con.execute("INSERT INTO einstellungen (schluessel, wert, geaendert_am, geaendert_von) VALUES (?,?,?,?) ON CONFLICT(schluessel) DO UPDATE "
+                       "SET wert=excluded.wert, geaendert_am=excluded.geaendert_am, geaendert_von=excluded.geaendert_von",
+                       (ASSISTENT, json.dumps(neu), datetime.now().isoformat(timespec="seconds"), nutzer_id))
+    return neu
+
+
+def offen(cfg: dict, con) -> str | None:
+    """„start“: beim Öffnen der App zeigen; „hinweis“: verschoben, nur ein Hinweis; ``None``: nichts zu tun. Nur für Mandanten: Der eigene
+    Betrieb pflegt config.yaml und findet den Assistenten unter „Einstellungen“."""
+    if not cfg.get("mandant"):
+        return None
+    stand = lies(con)
+    if stand is None:
+        a = cfg["anschreiben"]
+        return None if all(a.get(x) for x in ("firma", "ansprechpartner", "telefon", "plz", "ort")) else "start"
+    return {"offen": "start", "spaeter": "hinweis"}.get(stand["stand"])
+
+
+def erledigt(cfg: dict, adresse: str | None, nutzer: list[dict]) -> list[bool]:
+    """Je Schritt, ob die Angaben da sind – unabhängig davon, auf welchem Weg sie gemacht wurden."""
+    a = cfg["anschreiben"]
+    return [all(a.get(s.split(".")[1]) for s in FELDER[1]), all(a.get(s.split(".")[1]) for s in FELDER[2]), bool(adresse), len(nutzer) > 1]
