@@ -4,6 +4,19 @@ Nur tatsächlich ausgeführte Prüfungen. Nicht Ausgeführtes steht unter „nic
 
 ---
 
+## P8b-04 – Passwort vergessen (27.12.2026) · REVIEW
+
+| Prüfung | Ergebnis |
+|---|---|
+| Vollsuite (Linux, Python 3.13), zusammengeführt mit P8b-03, in drei parallelen Teilen | 2956 passed (1030 + 921 + 1005) |
+| `tests/test_passwort.py` (ganzer Weg, Ablauf, Einmaligkeit, Kontoaufzählung, Antwortzeit, Bremse, laufende Anmeldung, Rollen, Migration v24 → v25, CLI) | 14 passed (in Vollsuite) |
+| Klicktest in Chromium, 1200 und 375 px (Adresse hinterlegen, Link anfordern, Passwort setzen, alte Sitzung beendet) | in Ordnung, vor den QA-Korrekturen (danach nur Serverlogik geändert) |
+| `ruff check .` | grün |
+| QA-Review (qa-security-reviewer) | Freigabe mit Auflagen; M1, M2, N1–N3 behoben, Korrekturen nicht erneut durch QA geprüft |
+| Echter Mailversand | **nicht geprüft** |
+
+---
+
 ## P8b-03 – Registrierung neuer Kunden (27.12.2026) · REVIEW
 
 | Prüfung | Ergebnis |

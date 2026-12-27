@@ -29,7 +29,7 @@ table{border-collapse:collapse;width:100%;font-size:14px} td,th{border-bottom:1p
       <label>Name<input name="name" required maxlength="60" autocomplete="off"></label>
       <label>Rolle<select name="rolle">{% for k, n in rollen.items() %}<option value="{{ k }}">{{ n }}</option>{% endfor %}</select></label>
       <label>Telefon (optional)<input name="telefon" maxlength="40" autocomplete="off"></label>
-      {% if mailversand %}<label>E-Mail (optional: Link zusenden)<input name="email" type="email" maxlength="254" autocomplete="off"></label>{% endif %}
+      {% if mailversand %}<label>E-Mail (optional: Link zusenden, später „Passwort vergessen“)<input name="email" type="email" maxlength="254" autocomplete="off"></label>{% endif %}
     </div>
     <button class="knopf primaer" type="submit">Einladungslink erstellen</button>
     <div id="einladung" hidden>
@@ -41,7 +41,9 @@ table{border-collapse:collapse;width:100%;font-size:14px} td,th{border-bottom:1p
     </div>
     <p class="fehler" data-fehler role="alert"></p>
   </form>
-  <div id="nutzer"></div>
+  <div id="nutzer" style="overflow-x:auto"></div>
+  <p class="fehler" id="nutzer-fehler" role="alert"></p>
+  {% if mailversand %}<p class="leise">Mit hinterlegter E-Mail-Adresse kann sich jeder über „Passwort vergessen“ selbst einen Link schicken lassen.</p>{% endif %}
 
   <h2>Händlerzugänge bei mobile.de und AutoScout24</h2>
   <p class="leise">Hier trägt die Firma ihre Händlerdaten ein. <b>Passwörter und Schlüssel stehen nie in der App</b>: Sie werden auf dem Server als
@@ -86,9 +88,18 @@ table{border-collapse:collapse;width:100%;font-size:14px} td,th{border-bottom:1p
     return api('/api/zugaenge').then(function(d){
       var box = document.getElementById('plattformen');
       box.innerHTML = d.plattformen.map(karte).join('');
-      document.getElementById('nutzer').innerHTML = d.nutzer.length ? '<table><tr><th>Zugang</th><th>Rolle</th><th>Status</th></tr>' +
-        d.nutzer.map(function(n){ return '<tr><td>' + esc(n.name) + '</td><td>' + esc(n.rolle) + '</td><td>' + (n.aktiv ? 'aktiv' : 'gesperrt') + '</td></tr>'; }).join('') +
+      document.getElementById('nutzer').innerHTML = d.nutzer.length ? '<table><tr><th>Zugang</th><th>Rolle</th><th>Status</th>' + (d.mailversand ? '<th>E-Mail</th>' : '') + '</tr>' +
+        d.nutzer.map(function(n){ return '<tr><td>' + esc(n.name) + '</td><td>' + esc(n.rolle) + '</td><td>' + (n.aktiv ? 'aktiv' : 'gesperrt') + '</td>' +
+          (d.mailversand ? '<td><form data-email="' + n.id + '" style="display:flex;gap:6px"><input name="email" type="email" maxlength="254" autocomplete="off" style="min-width:130px" aria-label="E-Mail von ' + esc(n.name) +
+            '" value="' + esc(n.email) + '"><button class="knopf klein" type="submit">Speichern</button></form></td>' : '') + '</tr>'; }).join('') +
         '</table>' : '<p class="leise">Noch keine Zugänge angelegt.</p>';
+      document.querySelectorAll('[data-email]').forEach(function(f){
+        f.onsubmit = function(e){
+          e.preventDefault(); var knopf = f.querySelector('button'), fehler = document.getElementById('nutzer-fehler'); fehler.textContent = '';
+          api('/api/nutzer/' + f.dataset.email + '/email', {email: f.email.value}).then(function(){ knopf.textContent = 'Gespeichert'; }, function(err){ fehler.textContent = err.message; });
+        };
+        f.email.oninput = function(){ f.querySelector('button').textContent = 'Speichern'; };
+      });
       box.querySelectorAll('form').forEach(function(f){
         var fehler = f.querySelector('[data-fehler]'), ergebnis = f.querySelector('[data-ergebnis]');
         f.onsubmit = function(e){

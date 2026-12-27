@@ -329,7 +329,7 @@ class Registrierungen:
         try:
             team = TeamSpeicher(db, (self.basis / m["ausgabe"]["datenbank"]).parent / "fotos")
             if not team.nutzer_liste(nur_aktive=False):
-                team.inhaber_mit_hash(r["name"], r["passwort_hash"])
+                team.inhaber_mit_hash(r["name"], r["passwort_hash"], r["email"])     # Adresse für „Passwort vergessen“ (P8b-04)
         finally:
             db.con.close()
         with self.plattform.db(schreiben=True) as con:

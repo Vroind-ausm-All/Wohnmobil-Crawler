@@ -22,6 +22,7 @@ BESICHTIGUNG_STATUS = {"geplant": "geplant", "laeuft": "läuft", "abgeschlossen"
                        "abgebrochen": "abgebrochen"}
 SITZUNG_TAGE = 30
 EINLADUNG_TAGE = 7             # F4: so lange gilt ein Einladungslink (einmal einlösbar)
+PASSWORT_LINK_MINUTEN = 60     # P8b-04: „Passwort vergessen“, einmal einlösbar
 EINLADUNG_OFFEN = "einladung-offen"      # Platzhalter statt Passwort-Hash bis zum Einlösen – passt zu keinem Passwort
 LEERLAUF_STUNDEN = 72          # Standard: nach 3 Tagen ohne Nutzung neu anmelden (G0b; config app.sitzung_leerlauf_stunden, 0 = aus)
 MAX_FOTO_BYTES = 8 * 1024 * 1024
@@ -127,11 +128,12 @@ class TeamSpeicher:
         self.con.commit()
         return cur.lastrowid
 
-    def inhaber_mit_hash(self, name: str, passwort_hash: str) -> int:
-        """Erster Inhaber eines registrierten Kunden (P8b-03): Das Passwort liegt nur als Hash vor."""
+    def inhaber_mit_hash(self, name: str, passwort_hash: str, email: str | None = None) -> int:
+        """Erster Inhaber eines registrierten Kunden (P8b-03): Das Passwort liegt nur als Hash vor, die Adresse ist bestätigt."""
         if not passwort_hash.startswith("scrypt$"):
             raise ValueError("kein gültiger Passwort-Hash")
-        cur = self.con.execute("INSERT INTO nutzer (name, rolle, passwort_hash, erstellt_am) VALUES (?,'inhaber',?,?)", (name, passwort_hash, _jetzt()))
+        cur = self.con.execute("INSERT INTO nutzer (name, rolle, passwort_hash, email, erstellt_am) VALUES (?,'inhaber',?,?,?)",
+                               (name, passwort_hash, email, _jetzt()))
         self.con.commit()
         return cur.lastrowid
 
@@ -140,13 +142,64 @@ class TeamSpeicher:
             raise ValueError("Passwort braucht mindestens 8 Zeichen")
         cur = self.con.execute("UPDATE nutzer SET passwort_hash=? WHERE name=?", (hash_passwort(passwort), name))
         self.con.execute("DELETE FROM sitzungen WHERE nutzer_id=(SELECT id FROM nutzer WHERE name=?)", (name,))
+        self.con.execute("DELETE FROM passwort_links WHERE nutzer_id=(SELECT id FROM nutzer WHERE name=?)", (name,))
         self.con.commit()
         return cur.rowcount > 0
+
+    # ---------- Passwort vergessen (P8b-04, ADR-076) ----------
+    def emails(self) -> dict[int, str]:
+        """Adressen je Zugang – nur für den Inhaber; ``nutzer_liste`` nennt sie bewusst nicht."""
+        return {r["id"]: r["email"] for r in self.con.execute("SELECT id, email FROM nutzer WHERE email IS NOT NULL")}
+
+    def _email_eintragen(self, nutzer_id: int, email: str | None):
+        """Innerhalb einer Transaktion. Offene Links an die alte Adresse gelten danach nicht mehr."""
+        if email and self.con.execute("SELECT 1 FROM nutzer WHERE email=? COLLATE NOCASE AND id<>?", (email, nutzer_id)).fetchone():
+            raise ValueError("Diese E-Mail-Adresse gehört schon zu einem anderen Zugang")
+        self.con.execute("UPDATE nutzer SET email=? WHERE id=?", (email, nutzer_id))
+        self.con.execute("DELETE FROM passwort_links WHERE nutzer_id=?", (nutzer_id,))
+
+    def email_setzen(self, nutzer_id: int, email: str | None) -> bool:
+        with self.db.transaktion():
+            if not self.con.execute("SELECT 1 FROM nutzer WHERE id=?", (nutzer_id,)).fetchone():
+                return False
+            self._email_eintragen(nutzer_id, email)
+        return True
+
+    def passwort_link(self, email: str) -> dict | None:
+        """Einmal-Token für den aktiven Zugang mit dieser Adresse: {id, name, token} – sonst None. Frühere Links bleiben bis zum Ablauf gültig:
+        Sonst könnte jeder durch wiederholtes Anfordern den Link entwerten, den der Nutzer gerade öffnet."""
+        token = secrets.token_urlsafe(32)
+        with self.db.transaktion():                              # auch bei unbekannter Adresse schreiben: gleiche Wartezeit bei gesperrter Datenbank
+            self.con.execute("DELETE FROM passwort_links WHERE ablauf<=?", (_jetzt(),))
+            r = self.con.execute("SELECT id, name FROM nutzer WHERE email=? COLLATE NOCASE AND aktiv=1", (email,)).fetchone()
+            if not r:
+                return None
+            self.con.execute("INSERT INTO passwort_links (nutzer_id, token_hash, ablauf) VALUES (?,?,?)",
+                             (r["id"], _token_hash(token), (datetime.now() + timedelta(minutes=PASSWORT_LINK_MINUTEN)).isoformat(timespec="seconds")))
+        return {**dict(r), "token": token}
+
+    def passwort_link_gueltig(self, token: str) -> dict | None:
+        r = self.con.execute("SELECT n.id, n.name FROM passwort_links l JOIN nutzer n ON n.id=l.nutzer_id "
+                             "WHERE l.token_hash=? AND l.ablauf>? AND n.aktiv=1", (_token_hash(token), _jetzt())).fetchone()
+        return dict(r) if r else None
+
+    def passwort_link_einloesen(self, token: str, passwort_hash: str) -> dict | None:
+        """Neues Passwort; danach gelten weder alte Sitzungen noch andere offene Links oder Einladungen dieses Zugangs – in EINER Transaktion."""
+        with self.db.transaktion():
+            n = self.passwort_link_gueltig(token)
+            if not n:
+                return None
+            self.con.execute("UPDATE nutzer SET passwort_hash=? WHERE id=?", (passwort_hash, n["id"]))
+            for sql in ("DELETE FROM passwort_links WHERE nutzer_id=?", "DELETE FROM sitzungen WHERE nutzer_id=?",
+                        "DELETE FROM einladungen WHERE nutzer_id=? AND eingeloest_am IS NULL"):
+                self.con.execute(sql, (n["id"],))
+        return n
 
     def nutzer_aktiv_setzen(self, name: str, aktiv: bool) -> bool:
         cur = self.con.execute("UPDATE nutzer SET aktiv=? WHERE name=?", (int(aktiv), name))
         if not aktiv:
             self.con.execute("DELETE FROM sitzungen WHERE nutzer_id=(SELECT id FROM nutzer WHERE name=?)", (name,))
+            self.con.execute("DELETE FROM passwort_links WHERE nutzer_id=(SELECT id FROM nutzer WHERE name=?)", (name,))
         self.con.commit()
         return cur.rowcount > 0
 
@@ -178,7 +231,7 @@ class TeamSpeicher:
         nid, gespeichert = self.login_daten(name)
         if not pruefe_passwort(passwort, gespeichert) or nid is None:
             return None
-        return self.sitzung_anlegen(nid)
+        return self.sitzung_anlegen(nid, gespeichert)
 
     def login_daten(self, name: str) -> tuple[int | None, str]:
         """(Nutzer-ID, Hash) – bei unbekanntem oder gesperrtem Namen ein Ersatz-Hash, damit die Antwortzeit nichts verrät."""
@@ -187,14 +240,17 @@ class TeamSpeicher:
             return None, _ERSATZ_HASH
         return r["id"], r["passwort_hash"]
 
-    def sitzung_anlegen(self, nutzer_id: int) -> str:
+    def sitzung_anlegen(self, nutzer_id: int, geprueft: str | None = None) -> str | None:
+        """``geprueft``: der Hash, gegen den das Passwort geprüft wurde. Gilt er nicht mehr (Passwort inzwischen neu gesetzt, Zugang gesperrt),
+        entsteht keine Sitzung – sonst überlebte eine gerade laufende Anmeldung mit dem alten Passwort das Zurücksetzen (P8b-04, QA M1)."""
         token = secrets.token_urlsafe(32)
         ablauf = (datetime.now() + timedelta(days=SITZUNG_TAGE)).isoformat(timespec="seconds")
         self.con.execute("DELETE FROM sitzungen WHERE ablauf < ?", (_jetzt(),))
-        self.con.execute("INSERT INTO sitzungen (token_hash, nutzer_id, ablauf, zuletzt) VALUES (?,?,?,?)",
-                         (_token_hash(token), nutzer_id, ablauf, _jetzt()))
+        neu = self.con.execute("INSERT INTO sitzungen (token_hash, nutzer_id, ablauf, zuletzt) SELECT ?, id, ?, ? FROM nutzer "
+                               "WHERE id=? AND aktiv=1 AND passwort_hash=COALESCE(?, passwort_hash)",
+                               (_token_hash(token), ablauf, _jetzt(), nutzer_id, geprueft)).rowcount
         self.con.commit()
-        return token
+        return token if neu else None
 
     def nutzer_zu_token(self, token: str | None) -> dict | None:
         if not token:
@@ -223,7 +279,8 @@ class TeamSpeicher:
 
     # ---------- Einladungen (F4, ADR-059): einfacher erster Login ohne Passwort per Telefon oder Mail ----------
     def einladen(self, name: str, rolle: str = "mitarbeiter", telefon: str | None = None, standort_id: int | None = None,
-                 erstellt_von: int | None = None, tage: int = EINLADUNG_TAGE, erneut: bool = False) -> tuple[int, str, str]:
+                 erstellt_von: int | None = None, tage: int = EINLADUNG_TAGE, erneut: bool = False,
+                 email: str | None = None) -> tuple[int, str, str]:
         """Zugang ohne Passwort anlegen und einen Einmal-Token für den Link ausgeben – in EINER Transaktion, ohne teuren Hash (QA B10).
         Einen vorhandenen, aktiven Zugang nur mit ``erneut`` und nur mit seiner Rolle neu einladen – sonst übernähme der Link womöglich
         ein Inhaber-Konto unter falscher Rolle (QA B2, ``ZugangVorhanden``). Gespeichert wird nur der Hash des Tokens; ältere offene
@@ -247,6 +304,8 @@ class TeamSpeicher:
             else:
                 nid = self.con.execute("INSERT INTO nutzer (name, rolle, passwort_hash, telefon, erstellt_am, standort_id) VALUES (?,?,?,?,?,?)",
                                        (name, rolle, EINLADUNG_OFFEN, telefon, _jetzt(), standort_id)).lastrowid
+            if email:
+                self._email_eintragen(nid, email)
             self.con.execute("DELETE FROM einladungen WHERE nutzer_id=? AND eingeloest_am IS NULL", (nid,))
             self.con.execute("DELETE FROM einladungen WHERE (eingeloest_am IS NOT NULL OR ablauf < ?) AND erstellt_am < ?",
                              (jetzt.isoformat(timespec="seconds"), (jetzt - timedelta(days=30)).isoformat(timespec="seconds")))
@@ -274,6 +333,7 @@ class TeamSpeicher:
             self.con.execute("UPDATE nutzer SET passwort_hash=? WHERE id=?", (passwort_hash, e["nutzer_id"]))
             self.con.execute("UPDATE einladungen SET eingeloest_am=? WHERE id=?", (_jetzt(), e["id"]))
             self.con.execute("DELETE FROM sitzungen WHERE nutzer_id=?", (e["nutzer_id"],))
+            self.con.execute("DELETE FROM passwort_links WHERE nutzer_id=?", (e["nutzer_id"],))
         return e
 
     # ---------- Besichtigungen ----------

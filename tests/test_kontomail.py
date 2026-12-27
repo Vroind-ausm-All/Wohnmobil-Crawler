@@ -330,7 +330,7 @@ def mserver(cfg, tmp_path, w):
 def test_einladung_per_mail(mserver, w):
     port, k = mserver.server_address[1], mserver.mandanten["firma-a"][0]
     anna, mia = Client(port, host="a.test").anmelden("Anna"), Client(port, host="a.test").anmelden("Mia")
-    assert 'name="email"' in anna("GET", "/zugaenge")[1]
+    assert "E-Mail (optional" in anna("GET", "/zugaenge")[1]
     pfad, ben = "/api/nutzer/einladen", {"name": "Ben", "rolle": "mitarbeiter", "email": "ben@example.de"}
     assert mia("POST", pfad, ben)[0] == 403
     assert anna("POST", pfad, {**ben, "email": "quatsch"})[0] == 400
@@ -347,7 +347,7 @@ def test_einladung_per_mail(mserver, w):
     sperre = sqlite3.connect(w.pfad, isolation_level=None)                                       # Warteschlange gesperrt:
     sperre.execute("BEGIN IMMEDIATE")
     beginn = time.monotonic()
-    s, d, _ = anna("POST", pfad, {**ben, "name": "Dora"})                                         # Einladung gilt, App wartet nur kurz
+    s, d, _ = anna("POST", pfad, {**ben, "name": "Dora", "email": "dora@example.de"})  # Einladung gilt, App wartet nur kurz
     assert time.monotonic() - beginn < 3
     sperre.close()
     assert s == 200 and d["mail_eingereiht"] is False and "Link selbst weitergeben" in " ".join(d["hinweise"]) and d["link"]
@@ -361,7 +361,7 @@ def test_einladung_per_mail_nur_wenn_eingerichtet(mserver):
     assert anna("POST", "/api/nutzer/einladen", daten)[0] == 409
     k.kontomail = km.einstellungen({})
     assert anna("POST", "/api/nutzer/einladen", daten)[0] == 409
-    assert 'name="email"' not in anna("GET", "/zugaenge")[1]
+    assert "E-Mail (optional" not in anna("GET", "/zugaenge")[1]
     assert k.db.con.execute("SELECT COUNT(*) FROM nutzer WHERE name='Ben'").fetchone()[0] == 0
 
 

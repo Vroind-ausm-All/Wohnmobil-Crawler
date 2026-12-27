@@ -154,6 +154,13 @@ def test_vom_antrag_bis_zur_anmeldung(srv, pcfg, tmp_path, uhr):
         assert m["an"] == "anna@example.de" and e["adresse"] in m["text"] and "Anmeldename: Anna Müller" in m["text"] and "sicher1234" not in m["text"]
         kunde = Client(app.server_address[1], host="mueller-und-soehne-gmbh.scout.example.de").anmelden("Anna Müller")        # ohne Neustart
         assert kunde("GET", "/api/ich")[1]["nutzer"]["rolle"] == "inhaber"
+        assert [n["email"] for n in kunde("GET", "/api/zugaenge")[1]["nutzer"]] == ["anna@example.de"]    # für „Passwort vergessen“ (P8b-04)
+        gast = Client(app.server_address[1], host="mueller-und-soehne-gmbh.scout.example.de")
+        assert gast("POST", "/api/passwort/vergessen", {"email": "anna@example.de"})[0] == 200
+        code = re.search(re.escape(e["adresse"]) + r"/passwort#(\S+)", mails(tmp_path, "passwort")[0]["text"]).group(1)
+        assert gast("POST", "/api/passwort/neu", {"token": code, "passwort": "ganz-neu-123"})[0] == 200
+        assert kunde("GET", "/api/ich")[0] == 401
+        gast.anmelden("Anna Müller", "ganz-neu-123")
         z = srv.kontext.registrierungen.plattform.zustimmungen(e["kennung"])
         assert [x["dokument"] for x in z] == ["agb", "av", "unternehmer"] and re.fullmatch(r"1\.0 \(sha256 [0-9a-f]{16}\)", z[0]["version"])
         assert z[0]["zeit"] == antraege(srv)[0]["erstellt"] and z[0]["nutzer"] == "Anna Müller"

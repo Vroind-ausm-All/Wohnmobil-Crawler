@@ -86,8 +86,12 @@ from ..team import BESICHTIGUNG_STATUS, EINLADUNG_TAGE, LEERLAUF_STUNDEN, ROLLEN
 log = logging.getLogger("scout")
 STATIC = Path(__file__).with_name("static")
 COOKIE = "scout_sitzung"
-OFFENE_PFADE = {"/login", "/api/login", "/einladung", "/api/einladung", "/api/einladung/pruefen", "/manifest.webmanifest", "/sw.js",
+OFFENE_PFADE = {"/login", "/api/login", "/einladung", "/api/einladung", "/api/einladung/pruefen", "/passwort", "/api/passwort/vergessen",
+                "/api/passwort/neu", "/manifest.webmanifest", "/sw.js",
                 "/favicon.ico", "/gesund"}
+PASSWORT_MELDUNG = ("Gehört die Adresse zu einem Zugang, kommt in den nächsten Minuten eine E-Mail mit einem Link. Er gilt eine Stunde. "
+                    "Kommt nichts an, bitte den Inhaber um eine neue Einladung.")
+PASSWORT_DAUER = 0.8           # Sekunden: so lange dauert jede Antwort mindestens – sonst verriete die Zeit, ob es den Zugang gibt
 MAX_JSON = 1_000_000
 MAX_FOTO = 12_000_000          # Base64-kodiert, entspricht ca. 8 MB Bild
 MAX_IMPORT_DATEIEN = 25        # gespeicherte Seiten je Klick, der Rest beim nächsten Mal
@@ -166,6 +170,7 @@ class Kontext:
         self.reservierung_tage = reservierung_tage(cfg)     # ValueError mit verständlicher Meldung bei falscher Konfiguration
         pruefe_eingaenge(cfg)                               # ebenso „eingaenge“ (Einzel- und Mandantenbetrieb, P2-04)
         deal_einstellungen(cfg)                             # ebenso „deal_score“ (P5-07)
+        self.passwort_bremse = LoginBremse(3, 20, 86400)   # „Passwort vergessen“ je Absender und Adresse bzw. je Absender am Tag (P8b-04)
         self.kontomail = kontomail.einstellungen(cfg)       # Konto-Mails (P8b-01); ValueError bei falscher Konfiguration
         self.katalog_pfad = basis / "maengel.yaml"
         self.sperre = threading.Lock()          # Datenbankzugriffe nacheinander, Netzwerk parallel
@@ -235,6 +240,9 @@ class Kontext:
             hosts.add(urlparse(a["oeffentliche_url"]).netloc)
         hosts.update(a.get("erlaubte_hosts") or [])
         return {h.lower() for h in hosts}                   # Hostnamen unterscheiden keine Groß-/Kleinschreibung
+
+    def passwort_per_mail(self) -> bool:
+        return self.kontomail.aktiv and (self.app_link("") or "").startswith("https://")
 
     def app_link(self, pfad: str) -> str | None:
         url = ((self.cfg.get("app") or {}).get("oeffentliche_url") or "").rstrip("/")
@@ -543,16 +551,21 @@ class Anfrage:
             return self.json(200, {"ok": True})
         if p == "/login":
             ziel = sicheres_ziel((self.query.get("weiter") or [None])[0])
-            return self.html(k.env.get_template("login.html").render(firma=k.cfg["anschreiben"]["firma"], ziel=ziel))
+            return self.html(k.env.get_template("login.html").render(firma=k.cfg["anschreiben"]["firma"], ziel=ziel,
+                                                                     passwort_vergessen=k.passwort_per_mail()))
         if p == "/einladung":                             # F4: Token steht im #-Teil des Links – er erreicht den Server nie per GET
             return self.html(k.env.get_template("einladung.html").render(firma=k.cfg["anschreiben"]["firma"]))
+        if p == "/passwort":                               # P8b-04: ohne Token Link anfordern, mit Token (#-Teil) neues Passwort setzen
+            return self.html(k.env.get_template("passwort.html").render(firma=k.cfg["anschreiben"]["firma"]))
         if p in ("/zugaenge", "/api/zugaenge"):            # F4: Zugänge einladen, Händlerzugänge der Plattformen – nur der Inhaber
             self.nur_inhaber()
             if p == "/zugaenge":
                 return self.html(k.env.get_template("zugaenge.html").render(firma=k.cfg["anschreiben"]["firma"], token=k.token,
                                                                             mailversand=k.kontomail.aktiv,
                                                                             rollen={r: ROLLEN[r] for r in ("inhaber", "mitarbeiter")}))
-            return self.json(200, {"plattformen": k.zugaenge.liste(), "nutzer": k.team.nutzer_liste(nur_aktive=False)})
+            emails = k.team.emails()
+            return self.json(200, {"plattformen": k.zugaenge.liste(), "mailversand": k.kontomail.aktiv,
+                                   "nutzer": [{**n, "email": emails.get(n["id"])} for n in k.team.nutzer_liste(nur_aktive=False, auch_haendler=True)]})
         if self.nutzer.get("rolle") == HAENDLER and p in ("/", "/m"):
             return self.weiterleiten("/haendler")
         if p == "/":
@@ -893,7 +906,8 @@ class Anfrage:
                 raise Antwort(400, str(e)) from e
         erster = not self.team_aktiv                        # Einzelplatz ohne Nutzer: danach ist eine Anmeldung nötig (QA B1)
         try:
-            nid, token, rolle = self.k.team.einladen(name, rolle, telefon, erstellt_von=self.nutzer["id"], erneut=daten.get("erneut") is True)
+            nid, token, rolle = self.k.team.einladen(name, rolle, telefon, erstellt_von=self.nutzer["id"], erneut=daten.get("erneut") is True,
+                                                     email=email or None)
         except ZugangVorhanden as e:
             raise Antwort(409, str(e), {"vorhanden": True}) from e
         except ValueError as e:
@@ -966,6 +980,62 @@ class Anfrage:
         log.info("Einladung eingelöst: %s von %s", e["name"][:40], ip)
         return self._mit_sitzung({"ok": True, "name": e["name"]}, sitzung)
 
+    # ----- Passwort vergessen (P8b-04, ADR-076): nach außen immer dieselbe Antwort in derselben Zeit
+    def passwort_vergessen(self, daten: dict):
+        k, beginn = self.k, time.monotonic()
+        self._herkunft_pruefen("Anfrage")
+        if not k.passwort_per_mail():
+            raise Antwort(409, "Der Mailversand ist nicht eingerichtet – bitte den Inhaber um eine neue Einladung bitten")
+        try:
+            email = kontomail.adresse_pruefen(str(daten.get("email") or ""))
+        except kontomail.KontoMailFehler as e:
+            raise Antwort(400, str(e)) from e
+        ip = self.client_ip()
+        if warten := k.passwort_bremse.wartezeit(ip, email):
+            raise Antwort(429, "Zu viele Anfragen – bitte das Postfach prüfen oder den Inhaber um eine neue Einladung bitten", {"warten_sek": warten})
+        k.passwort_bremse.fehlschlag(ip, email)                         # zählt jede Anfrage, verrät also kein Konto
+        try:
+            with k.sperre:
+                n = k.team.passwort_link(email)
+            if n:
+                self.audit_name = n["name"]
+                # eigener Zähler: Einladungen und „Passwort vergessen“ verdrängen sich nicht gegenseitig
+                kontomail.Warteschlange(k.basis, wartezeit=0.3).einreihen(
+                    "passwort", email, {"name": n["name"], "link": k.app_link(f"/passwort#{n['token']}")},
+                    mandant=f"{(k.cfg.get('mandant') or {}).get('kennung', '')}/passwort", max_je_tag=4 * k.kontomail.max_je_tag,
+                    bezug=f"nutzer:{n['id']}", je_stunde=True)
+        except Exception as e:  # noqa: BLE001 – ein Fehler nur bei vorhandenem Zugang verriete ihn; Betreiber sieht ihn im Protokoll
+            log.error("Passwort vergessen: Mail nicht eingereiht (%s)", type(e).__name__)
+        time.sleep(max(0.0, PASSWORT_DAUER - (time.monotonic() - beginn)))
+        return self.json(200, {"meldung": PASSWORT_MELDUNG})
+
+    def passwort_neu(self, daten: dict):
+        """Link einlösen – wie die Einladung: Bremse je IP, Hash ohne globale Sperre. Danach ist eine neue Anmeldung nötig."""
+        k = self.k
+        self._herkunft_pruefen("Anfrage")
+        token, passwort, ip = str(daten.get("token") or ""), daten.get("passwort"), self.client_ip()
+        if warten := k.bremse.wartezeit(ip, "(passwort)"):
+            raise Antwort(429, f"Zu viele Fehlversuche – bitte in {max(1, warten // 60)} Minute(n) erneut versuchen", {"warten_sek": warten})
+        if not isinstance(passwort, str) or not 8 <= len(passwort) <= 200 or re.search("[\ud800-\udfff]", passwort):
+            raise Antwort(400, "Passwort: 8 bis 200 Zeichen")
+        ungueltig = Antwort(410, "Der Link ist ungültig, abgelaufen oder schon benutzt – bitte einen neuen anfordern")
+        gueltig = None
+        if re.fullmatch(r"[\w-]{20,100}", token, re.ASCII):
+            with k.sperre:
+                gueltig = k.team.passwort_link_gueltig(token)
+        if not gueltig:
+            k.bremse.fehlschlag(ip, "(passwort)")
+            raise ungueltig
+        neu = hash_passwort(passwort)                                   # teuer – bewusst ohne Sperre
+        with k.sperre:
+            n = k.team.passwort_link_einloesen(token, neu)
+        if not n:
+            raise ungueltig
+        self.audit_name = n["name"]
+        k.bremse.erfolg(ip, n["name"])                                  # vorherige Fehlversuche sperren die neue Anmeldung nicht
+        log.info("Passwort neu gesetzt: %s von %s", n["name"][:40], ip)
+        return self.json(200, {"ok": True, "name": n["name"]})
+
     def zugang_testen(self, plattform: str):
         """Verbindungstest (F4): Rechte und Daten unter der Sperre prüfen, die eine Anfrage an den Anbieter ohne Sperre, Ergebnis wieder
         unter der Sperre merken – ein langsamer Anbieter blockiert die App nicht."""
@@ -1004,7 +1074,9 @@ class Anfrage:
             time.sleep(1)
             raise Antwort(401, "Name oder Passwort falsch")
         with k.sperre:
-            token = k.team.sitzung_anlegen(nid)
+            token = k.team.sitzung_anlegen(nid, gespeichert)
+        if not token:                                                      # Passwort inzwischen geändert oder Zugang gesperrt
+            raise Antwort(401, "Name oder Passwort falsch")
         k.bremse.erfolg(ip, name)
         log.info("Anmeldung: %s von %s", name[:40], ip)
         return self._mit_sitzung({"ok": True}, token)
@@ -1590,6 +1662,16 @@ class Anfrage:
         if p == "/api/nutzer/einladen":                    # F4: Zugang anlegen bzw. erneut einladen – Link zum Weitergeben
             self.nur_inhaber()
             return self.json(200, self.nutzer_einladen(daten))
+        if m := re.fullmatch(r"/api/nutzer/(\d{1,15})/email", p):          # P8b-04: Adresse für „Passwort vergessen“; leer = entfernen
+            self.nur_inhaber()
+            email = str(daten.get("email") or "").strip() or None
+            try:
+                if not k.team.email_setzen(int(m.group(1)), kontomail.adresse_pruefen(email) if email else None):
+                    raise Antwort(404, "Zugang nicht gefunden")
+            except ValueError as e:                        # auch KontoMailFehler
+                raise Antwort(400, str(e)) from e
+            log.info("E-Mail-Adresse von Zugang %s %s durch %s", m.group(1), "gesetzt" if email else "entfernt", self.nutzer.get("name"))
+            return self.json(200, {"ok": True})
         if m := re.fullmatch(r"/api/zugaenge/(\w+)", p):
             self.nur_inhaber()
             try:
@@ -2368,6 +2450,10 @@ def _bearbeite(a: Anfrage, handler, k: Kontext, methode: str):
                 return a.login(daten)              # eigene Sperrführung (scrypt ohne globale Sperre)
             if a.pfad == "/api/einladung":
                 return a.einladung_einloesen(daten)                # ebenso (F4)
+            if a.pfad == "/api/passwort/vergessen":
+                return a.passwort_vergessen(daten)                 # ebenso, Wartezeit ohne Sperre (P8b-04)
+            if a.pfad == "/api/passwort/neu":
+                return a.passwort_neu(daten)
             if m := re.fullmatch(r"/api/zugaenge/(\w+)/test", a.pfad):
                 return a.zugang_testen(m.group(1))                 # Anfrage an den Anbieter ohne globale Sperre (F4)
         with k.sperre:

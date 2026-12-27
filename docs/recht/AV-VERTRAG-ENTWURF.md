@@ -1,7 +1,7 @@
 # Vertrag über die Auftragsverarbeitung nach Art. 28 DSGVO
 
 > **ENTWURF [VERSION] vom [DATUM] – keine Rechtsberatung, vor Verwendung anwaltlich prüfen lassen** (`docs/recht/README.md`).
-> Anlagen 1–3 beschreiben den tatsächlichen Stand der Software (Integrationszweig, Schema v24); bei Änderungen der Software mitpflegen.
+> Anlagen 1–3 beschreiben den tatsächlichen Stand der Software (Integrationszweig, Schema v25); bei Änderungen der Software mitpflegen.
 
 zwischen dem Kunden („Verantwortlicher“) und [ANBIETER], [ANSCHRIFT] („Auftragsverarbeiter“).
 
@@ -92,7 +92,7 @@ Entscheidungen mit Rechtswirkung gegenüber Betroffenen.
 | Anbieter von Fahrzeugen auf Börsen (in weitergeleiteten Suchbenachrichtigungen, Uploads) | Angebotsdaten, ggf. Anbieter-/Profilname, Ort/PLZ, Anschreiben-Text, Kontakt- und Verhandlungsnotizen, Besichtigungsdaten | 6 Monate nach letzter Aktivität, dann anonymisiert; abgelegte Mails und Seiten gelöscht |
 | Verkäufer über das Ankaufsportal oder erfasste Verkaufsanfragen | Name, E-Mail, Telefon, PLZ, Ort, Einwilligung (Zeitpunkt, Textversion), Fahrzeugangaben, Freitext, Fotos (ohne EXIF/GPS) | 12 Monate nach letzter Änderung ohne Ankauf; Widerruf jederzeit |
 | Verkäufer bei Besichtigung und Ankauf | Adresse, FIN, Kennzeichen, Notizen, Fotos, Unterschriften, Kaufprotokoll, Vertragsscan, Preise | Kaufunterlagen 10 Jahre ab Jahresende – nur Meldung, Löschung durch den Verantwortlichen |
-| Beschäftigte und Standorte des Verantwortlichen | Name, Telefon, Rolle, Standort, Passwort-Hash (scrypt), Sitzungen, Einladungen (nur Hash), Audit-Einträge (Zeit, Nutzer, Rolle, IP, Pfad, Status) | Sitzungen 30 Tage nach Ablauf; Audit 24 Monate |
+| Beschäftigte und Standorte des Verantwortlichen | Name, Telefon, E-Mail (freiwillig), Rolle, Standort, Passwort-Hash (scrypt), Sitzungen, Einladungen und Links „Passwort vergessen“ (nur Hash), Audit-Einträge (Zeit, Nutzer, Rolle, IP, Pfad, Status) | Sitzungen 30 Tage nach Ablauf; Audit 24 Monate |
 | Händlerzugänge des Verantwortlichen | Händlernummer, API-Benutzer, Name der Umgebungsvariablen – kein Passwort | bis zur Änderung durch den Verantwortlichen |
 
 Besondere Kategorien (Art. 9 DSGVO) werden nicht zweckgemäß verarbeitet; Freitexte können sie unbeabsichtigt enthalten.
@@ -106,8 +106,8 @@ Stand der Software; [ergänzen um Angaben des Hosters].
    Tarif, Zustimmungen) enthält keine Fachdaten. Eingangsadressen für Suchbenachrichtigungen enthalten je Kunde ein geheimes,
    nicht erratbares Suffix.
 2. **Zugangskontrolle:** Anmeldung mit Passwort (scrypt-Hash mit Salz), Anmelde-Bremse gegen Fehlversuche, Sitzungs-Cookie `HttpOnly`,
-   `SameSite=Lax`, `Secure` hinter HTTPS, Abmeldung nach Leerlauf (Grundwert 72 h); Einladungen als Einmal-Code (7 Tage, nur Hash
-   gespeichert); Sperren von Zugängen wirkt sofort. [Zwei-Faktor-Anmeldung für Inhaber: geplant (8d), vor dem ersten zahlenden Kunden.]
+   `SameSite=Lax`, `Secure` hinter HTTPS, Abmeldung nach Leerlauf (Grundwert 72 h); Einladungen (7 Tage) und Links
+   „Passwort vergessen“ (1 Stunde) als Einmal-Code (nur Hash gespeichert); Sperren von Zugängen wirkt sofort. [Zwei-Faktor-Anmeldung für Inhaber: geplant (8d), vor dem ersten zahlenden Kunden.]
 3. **Zugriffskontrolle (Rollen):** Inhaber, Mitarbeiter, Standort; Standorte sehen Verkäufer nur als Region, nie Name oder Kontakt;
    Betreiberverwaltung ohne Fachdaten, nur über lokale Adresse bzw. privates Netz (Tailscale) erreichbar.
 4. **Weitergabekontrolle:** Übertragung nur verschlüsselt (HTTPS mit automatisch erneuerten Zertifikaten, HSTS; Team-Zugang bevorzugt

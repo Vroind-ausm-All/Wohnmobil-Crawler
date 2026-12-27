@@ -6,6 +6,21 @@ Wert „–“.
 
 ---
 
+## P8b-04 – Passwort vergessen (27.12.2026) · Status: REVIEW
+
+- **Auftrag:** Betreiber: „Ja, starte mit P8b-04“. Zweig vom Integrationszweig; P8b-03 (PR #73) nach dessen Merge eingearbeitet.
+- **Umsetzung:** Seite `/passwort` (Link anfordern, neues Passwort setzen), E-Mail-Adresse je Zugang (Schema v25, Sicherung vorher; Pflege unter
+  „Zugänge“, bei der Einladung per Mail oder mit `scout.py nutzer email`), Tabelle `passwort_links`, Audit-Einträge. `einstellungen` aus P8b-05
+  wird damit Schema v26. ADR-076.
+- **QA (qa-security-reviewer):** Freigabe mit Auflagen, nichts Kritisches oder Hohes. Behoben: M1 eine laufende Anmeldung mit dem alten Passwort
+  überlebte das Zurücksetzen (Ablauf bestand schon vorher); M2 Dritte konnten die Funktion für eine Adresse einen Tag blockieren; N1 Links
+  galten nach Sperren und Entsperren wieder; N2 Zeitunterschied bei lange gesperrter Datenbank; N3 Proxy-Hinweis in der Anleitung. Kein zweiter
+  QA-Durchgang.
+- **Nach dem Merge von P8b-03:** Die bestätigte Adresse des registrierten Inhabers wird bei der Freischaltung übernommen (nicht durch QA geprüft).
+- **Nicht geprüft:** echter Mailanbieter, Windows (CI).
+
+---
+
 ## P8b-03 – Registrierung neuer Kunden (27.12.2026) · Status: REVIEW
 
 - **Auftrag:** Betreiber: „Ja starte mit dem nächsten Arbeitspaket“.

@@ -1,7 +1,7 @@
 # Rechtstexte der Plattform – Erstfassungen (F21, P8c-05)
 
 > **ENTWURF – keine Rechtsberatung.** Erstellt am 14.12.2026 auf Wunsch des Betreibers („erstelle hier eine Erstfassung, die ich dann
-> prüfen lasse“). Die Texte beschreiben, **was die Software tatsächlich speichert und tut** (Stand Integrationszweig, Schema v24), damit
+> prüfen lasse“). Die Texte beschreiben, **was die Software tatsächlich speichert und tut** (Stand Integrationszweig, Schema v25), damit
 > die rechtliche Prüfung auf Fakten aufsetzt. Vor dem ersten zahlenden Kunden durch eine Anwältin/einen Anwalt (IT-/Datenschutzrecht)
 > prüfen und anpassen lassen. Nicht ungeprüft veröffentlichen.
 

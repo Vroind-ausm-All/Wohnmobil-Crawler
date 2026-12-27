@@ -1739,3 +1739,23 @@ Format: Kontext · Entscheidung · Alternativen · Folgen. Status: **gilt**, **v
   * Bestätigte Anträge bleiben bis zur Entscheidung des Betreibers liegen; Frist oder Erinnerung mit P8b-07.
   * Zwischen neuer und bekannter Adresse bleibt ein Zeitunterschied von rund 2 ms (Median, QA-Messung).
   * `ablehnen` während einer gleichzeitig laufenden Freischaltung kann einen nie bedienten Mandanten „wartet“ hinterlassen.
+
+## ADR-076 – „Passwort vergessen“: Adresse je Zugang, gleiche Antwort in gleicher Zeit · angenommen (27.12.2026)
+
+* **Kontext:** P8b-04 (ADR-070, ADR-073). Zugänge hatten nur Name und Telefon, keine E-Mail-Adresse. Wer sein Passwort vergaß, brauchte den
+  Inhaber oder den Betreiber.
+* **Entscheidung:**
+  1. **`nutzer.email`, freiwillig und je Firma eindeutig** (Schema v25; die Tabelle `einstellungen` aus P8b-05 wird damit v26). Übernommen bei
+     einer Einladung per Mail, sonst vom Inhaber eingetragen. Er kann ohnehin jeden Zugang neu einladen, gewinnt also keine Rechte dazu. Ein
+     gemeinsames Postfach für zwei Zugänge geht nicht: Der Link müsste sonst offenlassen, für wen er gilt.
+  2. **Eigene Tabelle `passwort_links`** statt der Einladungen: andere Laufzeit, und ein Token gilt nie für den anderen Zweck. Nur der Hash wird
+     gespeichert. Einlösen beendet alle Sitzungen und entwertet übrige Links und offene Einladungen in einer Transaktion.
+  3. **Keine Kontoaufzählung:** dieselbe Meldung, auch bei einer Störung des Versands, und eine feste Mindestdauer außerhalb der Sperre. Die
+     Bremse zählt jede Anfrage, nicht nur die mit Treffer.
+  4. **Erneutes Anfordern entwertet frühere Links nicht** – sonst könnte ein Dritter den Link ungültig machen, den der Nutzer gerade öffnet.
+  5. **Anmeldung an den geprüften Hash gebunden:** Eine Sitzung entsteht nur, wenn das geprüfte Passwort noch gilt. Sonst hätte eine gerade
+     laufende Anmeldung mit dem alten Passwort das Zurücksetzen überlebt (QA M1); das gilt auch für Einladung und `nutzer passwort`.
+  6. **Keine automatische Anmeldung** danach; die Seite nennt den Anmeldenamen, den man oft ebenso vergessen hat.
+* **Folgen / offen:** Höchstens fünf solcher Mails je Adresse, Firma und Stunde. Wer sie mutwillig von mehreren Anschlüssen auslöst, verhindert
+  weitere bis zu einer Stunde; so lange gelten die zugestellten Links. Je Firma sind es höchstens 200 am Tag (Vierfaches von `max_je_tag`). Eingetragene Adressen werden nicht bestätigt; der Inhaber muss auf Tippfehler achten. Bei registrierten Kunden
+  (P8b-03) wird die bestätigte Adresse des Inhabers bei der Freischaltung übernommen.
