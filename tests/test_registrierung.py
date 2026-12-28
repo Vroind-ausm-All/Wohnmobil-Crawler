@@ -432,7 +432,7 @@ def test_migration_eines_bestehenden_verzeichnisses(pcfg, tmp_path, monkeypatch)
     [x.join(30) for x in t]
     assert fehler == [] and reg.Registrierungen(pcfg, tmp_path).liste() == []
     assert p.kunden()["firma-a"]["status"] == AKTIV and p.zustimmungen("firma-a")[0]["version"] == "0.9"
-    assert len(list((p.wurzel / plattform.SICHERUNGEN).glob("*vor-v4*.sqlite"))) >= 1
+    assert len(list((p.wurzel / plattform.SICHERUNGEN).glob(f"*vor-v{plattform.SCHEMA}*.sqlite"))) >= 1
 
 
 def test_cli(pcfg, tmp_path):

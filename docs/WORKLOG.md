@@ -6,6 +6,21 @@ Wert „–“.
 
 ---
 
+## Großpaket D – P8c-03, P8c-04: Bezahlung und Rechnungen über Stripe (28.12.2026) · Status: REVIEW
+
+- **Auftrag:** Betreiber: „Mit Stripe planen“ (Lastschrift, PayPal und Überweisung, ohne Klarna). Zweig vom Integrationszweig (nach PR #80).
+- **Umsetzung:** `wmscout/zahlung.py`: Bezahlseite, Überweisung als Rechnung, Kundenportal, Rechnungsliste, geprüfte Meldungen (`POST /api/stripe`),
+  Abgleich in der täglichen Wartung, `scout.py zahlung pruefen|abgleich|trennen`. Abschnitt „Zahlung und Rechnungen“ unter „Vertrag und Daten“, Stand und
+  Auffälligkeiten in `/betrieb`. Plattform-Schema v5 (Tabelle `zahlungen`, Sperrgrund). Keine neue Abhängigkeit, ab Werk aus. ADR-083.
+- **QA (qa-security-reviewer):** Ablehnung. Signatur, Rechte und Mandantentrennung ohne Befund. Behoben mit Tests: K1 bezahltes Abo wurde in drei
+  Abläufen storniert; K2 vier Migrationstests erwarteten das alte Schema; H1 fehlerhafte Antwort hielt die Wartung an; H2 Überweisung hob eine
+  Zahlungssperre ohne Zahlung auf; H3/H4 Rennen zwischen zwei Prozessen; H5 Abschalten ließ Abos weiterlaufen; M1–M6; N1, N2, N4–N9. N3 (bei Stripe
+  storniertes Abo lässt den Kunden aktiv) ist so entschieden und dokumentiert. Kein zweiter QA-Durchgang.
+- **Offen beim Betreiber:** Stripe-Konto, Tarife (F19), Prüfliste im Testmodus (SERVERBETRIEB Abschnitt 17), Steuerberater, Anwalt.
+- **Nicht geprüft:** echtes Stripe (auch Testmodus), echte Zahlungen, Betrieb auf dem Server, Windows (CI).
+
+---
+
 ## Großpaket C – Phase 8d: Skripte nur mit Kennzeichen, Schutz-Token je Anmeldung, Überwachung mit Alarm (28.12.2026) · Status: REVIEW
 
 - **Auftrag:** Betreiber: „Nächstes Großpaket fertigstellen“ (Vorschlag: CSP, CSRF je Anmeldung, Überwachung mit Alarm). Zweig vom Integrationszweig

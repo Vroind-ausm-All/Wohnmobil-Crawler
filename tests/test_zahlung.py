@@ -47,6 +47,13 @@ class Zeit:
         self.t = (datetime.fromtimestamp(self.t) + timedelta(days=tage)).timestamp()
 
 
+@pytest.fixture(autouse=True)
+def kein_netz(monkeypatch):
+    """Kein Test erreicht das echte Stripe, auch wenn eine Stelle den Nachbau vergisst."""
+    monkeypatch.setattr(zm, "API", "http://127.0.0.1:9/v1/")
+    monkeypatch.setattr(zm.Stripe.__init__, "__defaults__", ("http://127.0.0.1:9/v1/",))
+
+
 @pytest.fixture
 def zeit():
     return Zeit()
@@ -336,6 +343,192 @@ def test_mehrere_laufende_abos_fallen_auf(z, stripe):
     z.leben.kuendigen("firma-a", "Chef", sofort=True)
     z.abgleich("firma-a")
     assert abo["cancel_at"] and zweites["cancel_at"]
+
+
+# ---------------------------------------------------------------- Befunde der QA: bezahlt heißt aktiv
+def test_bezahlt_erst_nach_ablauf_der_testzeit(z, stripe, zeit):
+    setze(z, status=TEST, frist=zeit.heute().isoformat())
+    bestelle(z)
+    zeit.weiter(1)
+    assert z.wartung()["gewechselt"] == [("firma-a", TEST, GEKUENDIGT)]
+    abo = stripe.bezahle(z.eintrag("firma-a")["sitzung"])
+    z.webhook(*stripe.meldung(abo))
+    assert kunde(z)["status"] == AKTIV and kunde(z)["ende_am"] is None and abo["status"] == "active"
+    z.wartung()
+    assert abo["status"] == "active" and z.eintrag("firma-a")["sitzung"] is None
+
+
+@pytest.mark.parametrize("status", [TEST, UEBERFAELLIG])
+def test_ausfall_in_der_wartung_laesst_keine_frist_ablaufen(z, stripe, zeit, status):
+    setze(z, status=status, frist=zeit.heute().isoformat())
+    setze(z, "firma-b", status=status, frist=zeit.heute().isoformat())
+    bestelle(z)
+    abo = stripe.bezahle(z.eintrag("firma-a")["sitzung"])                                              # die Meldung ging verloren
+    zeit.weiter(1)
+    stripe.stoerung = Voruebergehend("weg")
+    erg = z.wartung()
+    assert erg["fehler"] == ["firma-a"] and kunde(z)["status"] == status and [w[0] for w in erg["gewechselt"]] == ["firma-b"]
+    stripe.stoerung = None
+    z.wartung()
+    assert kunde(z)["status"] == AKTIV and abo["status"] == "active"
+
+
+def test_sperre_in_der_testzeit_und_zahlung(z, stripe, zeit):
+    setze(z, **z.leben.beginn())
+    bestelle(z)
+    z.leben.aktion("firma-a", "sperren", "Chef")
+    abo = stripe.bezahle(z.eintrag("firma-a")["sitzung"])
+    z.webhook(*stripe.meldung(abo))
+    assert kunde(z)["status"] == GESPERRT
+    assert z.leben.aktion("firma-a", "entsperren", "Chef") == TEST
+    zeit.weiter(40)
+    z.wartung()
+    assert kunde(z)["status"] == AKTIV and abo["status"] == "trialing"
+
+
+@pytest.mark.parametrize("kaputt", [{"status": None}, {"items": [1]}, {"items": {"data": "x"}}, "ohne status", "ohne id"])
+def test_unerwartete_antwort_haelt_andere_kunden_nicht_auf(z, stripe, zeit, kaputt):
+    abo = abo_aktiv(z, stripe)
+    setze(z, "firma-b", status=UEBERFAELLIG, frist="2027-01-01")
+    if isinstance(kaputt, str):
+        del abo[kaputt.split()[1]]
+    else:
+        abo.update(kaputt)
+    erg = z.wartung()
+    assert ("firma-b", UEBERFAELLIG, GESPERRT) in erg["gewechselt"] and kunde(z)["status"] == AKTIV
+    assert erg["fehler"] == ["firma-a"] and z.eintrag("firma-a")["abo_status"] == "active"
+
+
+def test_ueberweisung_nicht_mit_offener_rechnung(z, stripe):
+    abo = abo_aktiv(z, stripe)
+    abo["status"] = "canceled"
+    r = stripe.rechnung(abo["customer"])
+    z.abgleich("firma-a")
+    setze(z, status=GESPERRT, sperrgrund="zahlung")
+    with pytest.raises(ZahlungFehler, match="offene Rechnung"):
+        bestelle(z, "ueberweisung")
+    assert kunde(z)["status"] == GESPERRT and len(stripe.abos) == 1
+    r["status"] = "paid"
+    bestelle(z, "ueberweisung")
+    assert kunde(z)["status"] == AKTIV
+
+
+def test_zwei_prozesse_gleichzeitig(z, stripe, zeit):
+    """Prozess B liest den Vertrag, kurz bevor Prozess A die Zahlung einträgt – das bezahlte Abo darf nicht enden."""
+    setze(z, status=TEST, frist=zeit.heute().isoformat())
+    bestelle(z)
+    zeit.weiter(1)
+    z.wartung()
+    abo = stripe.bezahle(z.eintrag("firma-a")["sitzung"])
+    b = Zahlung(z.plattform, z.leben, stripe, zeit)
+    echt = b._uebernehmen
+    b._uebernehmen = lambda *a: (echt(*a), z.abgleich("firma-a"))
+    b.abgleich("firma-a")
+    assert kunde(z)["status"] == AKTIV and abo["status"] == "active"
+    b._uebernehmen = lambda *a: z.abgleich("firma-a")                                                  # B selbst trägt nichts ein
+    b.abgleich("firma-a")
+    assert abo["status"] == "active"
+
+
+def test_zahlung_waehrend_die_kuendigung_uebertragen_wird(z, stripe, zeit):
+    abo = abo_aktiv(z, stripe)
+    abo["status"] = "past_due"
+    z.abgleich("firma-a")
+    z.leben.kuendigen("firma-a", "Kunde", "2027-03-10")
+    echt = z.stripe
+
+    def zahlt_dazwischen(methode, pfad, *a):
+        if methode == "POST" and pfad.startswith("subscriptions/"):
+            abo["status"] = "active"
+        return echt(methode, pfad, *a)
+    z.stripe = zahlt_dazwischen
+    z.abgleich("firma-a")
+    z.stripe = echt
+    z.abgleich("firma-a")
+    assert kunde(z)["status"] == AKTIV and abo["cancel_at"]
+
+
+def test_abgeschaltet_bucht_nach_vertragsende_nicht_weiter_ab(z, stripe, zeit):
+    abo = abo_aktiv(z, stripe)
+    z.e["aktiv"] = False
+    with pytest.raises(ZahlungFehler):
+        bestelle(z)
+    assert z.fuer_kunden("firma-a")["abo"] and z.fuer_kunden("firma-a")["bestellbar"] is False
+    z.leben.kuendigen("firma-a", "Kunde", "2027-02-10")
+    zeit.weiter(40)
+    assert z.wartung()["fehler"] == [] and abo["status"] == "canceled"
+
+
+def test_loeschen_schliesst_die_bezahlseite(z, stripe, zeit):
+    setze(z, status=TEST, frist=zeit.heute().isoformat())
+    bestelle(z)
+    s = stripe.sitzungen[z.eintrag("firma-a")["sitzung"]]
+    zeit.weiter(1)
+    z.leben.wartung()
+    zeit.weiter(31)
+    with pytest.raises(LebenszyklusFehler, match="Bezahlseite"):
+        z.leben.loeschen("firma-a", "Chef")
+    z.wartung()
+    assert s["status"] == "expired"
+    z.leben.loeschen("firma-a", "Chef")
+    assert "liegen noch bei Stripe" in z.fuer_betreiber(kunde(z), z.eintrag("firma-a"))["hinweise"][0]
+
+
+def test_kuendigung_hebt_eine_offene_bestellung_auf(z, stripe, zeit):
+    bestelle(z)
+    s = stripe.sitzungen[z.eintrag("firma-a")["sitzung"]]
+    z.leben.kuendigen("firma-a", "Chef", sofort=True)
+    z.abgleich("firma-a")
+    assert s["status"] == "expired" and z.eintrag("firma-a")["neu_bestellt"] == 0
+
+
+def test_neues_spaeteres_vertragsende(z, stripe):
+    abo = abo_aktiv(z, stripe)
+    z.leben.kuendigen("firma-a", "Kunde", "2027-02-10")
+    z.abgleich("firma-a")
+    z.leben.kuendigung_zuruecknehmen("firma-a", "Kunde")
+    z.leben.kuendigen("firma-a", "Kunde", "2027-05-10")
+    z.abgleich("firma-a")
+    assert abo["cancel_at"] == int(datetime(2027, 5, 11).timestamp())
+
+
+def test_langer_ausfall_bricht_ab(z, stripe):
+    kennungen = ["firma-a", "firma-b"] * 4
+    for k in ("firma-a", "firma-b"):
+        abo_aktiv(z, stripe, k)
+    stripe.stoerung, n = Voruebergehend("weg"), len(stripe.rufe)
+    assert len(z._alle_abgleichen(kennungen)) == 8 and len(stripe.rufe) - n == 3
+
+
+def test_wiederholte_bestellung_ist_einmalig(z, stripe):
+    """Die erste Anfrage lief ab, bei Stripe entsteht das Abo trotzdem und fehlt noch in der Liste."""
+    bestelle(z, "ueberweisung")
+    abo = stripe.abos.popitem()[1]
+    setze(z, status=AKTIV)
+    z._merke("firma-a", abo_status=None, stripe_abo=None)
+    bestelle(z, "ueberweisung")
+    assert stripe.abos == {} and len(stripe.einmalig) == 2 and abo["status"] == "active"
+
+
+@pytest.mark.parametrize("status, kundenstatus, tarif", [
+    ("incomplete", TEST, None), ("past_due", UEBERFAELLIG, "start"), ("unpaid", UEBERFAELLIG, "start"), ("paused", TEST, None)])
+def test_erster_status_ist_nicht_gut(z, stripe, status, kundenstatus, tarif):
+    setze(z, **{**z.leben.beginn(), "tarif": None})
+    bestelle(z)
+    stripe.bezahle(z.eintrag("firma-a")["sitzung"])["status"] = status
+    z.abgleich("firma-a")
+    assert (kunde(z)["status"], kunde(z)["tarif"]) == (kundenstatus, tarif)
+    assert (status == "paused") == any("pausiert" in h for h in z.fuer_betreiber(kunde(z), z.eintrag("firma-a"))["hinweise"])
+
+
+def test_archivierter_preis_verdeckt_die_rechnungen_nicht(z, stripe):
+    abo = abo_aktiv(z, stripe)
+    abo["status"] = "canceled"
+    stripe.rechnung(abo["customer"], "paid")
+    z.abgleich("firma-a")
+    stripe.preise[START]["active"] = False
+    e = z.fuer_kunden("firma-a")
+    assert e["bestellbar"] is False and len(e["rechnungen"]) == 1
 
 
 # ---------------------------------------------------------------- Rechnungen und Portal

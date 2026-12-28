@@ -22,7 +22,7 @@ class StripeNachbau:
 
     def __init__(self, uhr):
         self.uhr, self.rufe, self.stoerung, self.n = uhr, [], None, 0
-        self.kunden, self.abos, self.sitzungen, self.rechnungen = {}, {}, {}, []
+        self.kunden, self.abos, self.sitzungen, self.rechnungen, self.einmalig = {}, {}, {}, [], {}
         self.preise = {k: {"id": k, "active": True, "currency": "eur", "unit_amount": b, "tax_behavior": "exclusive",
                            "recurring": {"interval": "month", "interval_count": 1}} for k, b in ((START, 9900), (BETRIEB, 123450))}
 
@@ -30,7 +30,15 @@ class StripeNachbau:
         self.n += 1
         return f"{art}_{self.n}"
 
-    def __call__(self, methode, pfad, daten=None):
+    def __call__(self, methode, pfad, daten=None, einmalig=None):
+        if einmalig and einmalig in self.einmalig:
+            return self.einmalig[einmalig]
+        erg = self._ruf(methode, pfad, daten)
+        if einmalig:
+            self.einmalig[einmalig] = erg
+        return erg
+
+    def _ruf(self, methode, pfad, daten):
         d, teile = dict(_flach(daten or {})), pfad.split("/")
         self.rufe.append((methode, pfad, d))
         if self.stoerung:

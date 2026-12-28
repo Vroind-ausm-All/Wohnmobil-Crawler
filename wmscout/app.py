@@ -323,9 +323,10 @@ class Mandantenwahl:
         kennung = cfg["mandant"]["kennung"]
         suchlauf.gesperrt = lambda: self.ist_gesperrt(kennung)
         k.konto = KundenKonto(self.plattform, kennung)
-        if (zahlung := Zahlung(self.plattform, k.konto.leben)).bereit:
+        zahlung = Zahlung(self.plattform, k.konto.leben)
+        if zahlung.bereit or (zahlung.stripe and zahlung.eintrag(kennung)):          # abgeschaltet: Rechnungen und laufendes Abo bleiben
             k.konto.zahlung = zahlung
-        elif zahlung.e["aktiv"]:
+        if zahlung.e["aktiv"] and not zahlung.bereit:
             log.error("Bezahlung ausgeschaltet: %s", "; ".join(zahlung.gruende()))
         k.zustimmung = Zustimmung(self.plattform, kennung)
         self.kontexte[kennung] = (k, suchlauf)

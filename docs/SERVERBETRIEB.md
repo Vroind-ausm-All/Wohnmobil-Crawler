@@ -344,6 +344,53 @@ Timer anhalten und danach gemeinsam neu starten: Ein noch laufender alter Prozes
 **Update:** `plattform.sqlite` wird einmalig auf v4 erweitert (Sicherung in `mandanten/_sicherungen/`). Wie bei Abschnitt 15 alle Dienste und
 Timer anhalten und gemeinsam neu starten. Bestehende Kunden bleiben aktiv, ohne Frist und ohne Tarif.
 
+## 17. Bezahlung über Stripe (P8c-03/04)
+
+Ab Werk aus. Erst vollständig im Testmodus von Stripe einrichten und prüfen, dann mit den Kennungen des Echtbetriebs wiederholen.
+
+**Bei Stripe (Betreiber):**
+
+1. Konto anlegen, Firmendaten und Bankkonto hinterlegen, SEPA-Lastschrift und Banküberweisung einschalten. PayPal einschalten und dort
+   zusätzlich **wiederkehrende Zahlungen** beantragen.
+2. Je Tarif ein Produkt mit wiederkehrendem Preis in Euro anlegen (`price_…`) und einen Steuersatz (`txr_…`), passend zu „zuzüglich“ oder
+   „enthalten“ beim Preis.
+3. Kundenportal einrichten: Zahlungsart, Rechnungsdaten und Rechnungen erlauben, **Kündigung und Tarifwechsel ausschalten**. Gekündigt wird in der App.
+4. Für fehlgeschlagene Zahlungen einstellen, dass das Abo **überfällig oder unbezahlt bleibt** und nicht storniert wird; Rechnungen und
+   Zahlungserinnerungen per E-Mail einschalten.
+5. Eingeschränkten Schlüssel (`rk_…`) anlegen. Schreiben: Customers, Checkout Sessions, Subscriptions, Customer portal. Lesen: Prices, Tax
+   Rates, Invoices.
+6. Webhook auf `https://scout.example.de/api/stripe` anlegen, mit den Ereignissen `customer.subscription.created`, `.updated`, `.deleted`,
+   `checkout.session.completed`, `invoice.paid`, `invoice.payment_failed`, `invoice.overdue`. Der Dienst `wohnmobil-scout-plattform` muss laufen.
+
+**Auf dem Server:**
+
+1. `SCOUT_STRIPE_SCHLUESSEL` und `SCOUT_STRIPE_WEBHOOK` in `/etc/wohnmobil-scout/umgebung` eintragen, nie in `config.local.yaml` oder den Chat.
+2. In `config.local.yaml` unter `zahlung` die Preise je Tarif, den Steuersatz und `aktiv: true` setzen.
+3. `scout.py zahlung pruefen` (liest nur) zeigt Betriebsart, Preise und Steuersatz. Danach App, Plattform-Dienst und Betreiber-Verwaltung neu starten.
+4. Der Wartungs-Timer (Abschnitt 16) muss laufen: Er gleicht verlorene Meldungen ab und beendet Abos nach dem Vertragsende.
+5. Zeitzone des Servers auf `Europe/Berlin` stellen (`timedatectl set-timezone Europe/Berlin`): Fristen und Vertragsende richten sich danach.
+6. Abschalten: `aktiv: false` verhindert nur neue Bestellungen. **Den Schlüssel erst entfernen, wenn kein Abo mehr läuft**; sonst kann die App
+   Abos nicht mehr beenden, und die Wartung meldet Fehler.
+7. Nach dem Löschen eines Kunden bleiben Name, Anschrift und Rechnungen bei Stripe. Nach Ablauf der Aufbewahrungsfrist dort von Hand löschen.
+8. Vom Test- in den Echtbetrieb: Testkunden mit `scout.py zahlung trennen KENNUNG --bestaetigt` lösen, bevor der echte Schlüssel eingetragen wird.
+
+**Im Testmodus prüfen (bisher nicht geprüft, nur nachgebildet):**
+
+- [ ] Bestellung mit Lastschrift, PayPal und Überweisung; Rechnung mit Bankverbindung kommt per E-Mail (Kontoland DE für das Abo angenommen?)
+- [ ] Bestellung während der Testzeit: Erste Abbuchung am Tag nach der Testzeit
+- [ ] Fehlgeschlagene Lastschrift und überfällige Rechnung: Status „Zahlung überfällig“, nach Zahlung wieder aktiv
+- [ ] Kündigung setzt das Ende bei Stripe, **die Rücknahme entfernt es wieder** (leerer Wert für `cancel_at`)
+- [ ] Beenden mitten im bezahlten Zeitraum: Entstehen Gutschriften oder zusätzliche Rechnungsposten?
+- [ ] Rückbuchung einer Lastschrift: Wie meldet Stripe sie, was wird aus Rechnung und Abo?
+- [ ] Ältere offene Bezahlseite ist nach einer neuen Bestellung ungültig
+- [ ] Steuer und Pflichtangaben auf der Rechnung (mit dem Steuerberater), Rechte des eingeschränkten Schlüssels reichen aus
+
+**Steuern:** Stripe stellt Rechnungen als PDF aus, keine XRechnung/ZUGFeRD. Ab wann Sie E-Rechnungen ausstellen müssen (nach heutigem Stand
+2027 oder 2028, je nach Umsatz), klärt der Steuerberater.
+
+**Update:** `plattform.sqlite` wird einmalig auf v5 erweitert (Sicherung in `mandanten/_sicherungen/`). Alle Dienste und Timer anhalten und
+gemeinsam neu starten.
+
 ## Nicht geprüft
 
 Die Vorlagen sind nicht auf einem echten Server getestet. Geprüft ist nur die Syntax der systemd-Dateien (`systemd-analyze verify`,

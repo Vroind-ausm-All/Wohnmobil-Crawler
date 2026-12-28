@@ -191,7 +191,7 @@ def test_migration_v3_auf_v4(grund, tmp_path, monkeypatch):
     k = p.kunden()["firma-a"]
     assert k["status"] == AKTIV and k["frist"] is None and k["ende_am"] is None and p.bedienter_mandant("a.test") == ("firma-a", False)
     p.kunden()
-    assert len(list((p.wurzel / plattform.SICHERUNGEN).glob("*vor-v4*"))) == 1
+    assert len(list((p.wurzel / plattform.SICHERUNGEN).glob(f"*vor-v{plattform.SCHEMA}*"))) == 1
 
 
 # ---------------------------------------------------------------- Löschen

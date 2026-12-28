@@ -50,6 +50,7 @@ class PlattformKontext:
         self.ip_sendungen = Bremse(self.p["sendungen_je_ip_minute"], 60)
         self.stuendlich = Bremse(1, 3600, uhr)
         self.env = vorlagen_umgebung(basis)
+        self.stripe_gewarnt = 0.0
         self.zahlung = Zahlung(self.registrierungen.plattform, uhr=uhr)         # MandantenFehler bei falscher Konfiguration
 
     def paar(self, ip: str, email: str) -> str:
@@ -136,7 +137,9 @@ class PlattformAnfrage(PortalAnfrage):
         try:
             self.k.zahlung.webhook(self.h.rfile.read(laenge), self.h.headers.get("Stripe-Signature") or "")
         except SignaturFalsch as e:
-            log.warning("Stripe: Meldung abgelehnt (%s)", e)
+            if self.k.uhr() - self.k.stripe_gewarnt > 60:   # die Adresse ist öffentlich: das Log nicht volllaufen lassen
+                self.k.stripe_gewarnt = self.k.uhr()
+                log.warning("Stripe: Meldung abgelehnt (%s)", e)
             raise Antwort(400, "ungültige Signatur") from None
         return self.json(200, {"ok": True})
 

@@ -83,6 +83,7 @@ td,th{text-align:left!important;vertical-align:top;padding:4px 8px 4px 0;border-
 
 {% for k in kunden if k.status == "geloescht" %}{% if loop.first %}<h2>Gelöschte Kunden</h2>{% endif %}
 <section class="karte" data-kunde="{{ k.kennung }}" data-name="{{ k.name }}"><p>{{ k.name }} · {{ k.kennung }} · {% if k.geloescht_am %}gelöscht am {{ tag(k.geloescht_am) }}{% else %}<b>Löschen wurde abgebrochen</b>{% endif %}</p>
+{% if k.zahlung %}{% for h in k.zahlung.hinweise %}<p>{{ h }}.</p>{% endfor %}<p><a href="{{ k.zahlung.link }}" target="_blank" rel="noopener noreferrer">In Stripe öffnen</a></p>{% endif %}
   {% if k.loeschen %}<button class="knopf klein gefahr" type="button" data-loeschen>Löschen abschließen</button>{% endif %}</section>{% endfor %}
 
 <h2>Protokoll</h2>
@@ -90,7 +91,7 @@ td,th{text-align:left!important;vertical-align:top;padding:4px 8px 4px 0;border-
   "angelegt": "Kunde angelegt", "anmeldung": "angemeldet", "anmeldung_fehlgeschlagen": "Anmeldung fehlgeschlagen", "zugang_gesetzt": "Zugang gesetzt", "zugang_geloescht": "Zugang gelöscht",
   "aktiviert": "Kunde auf aktiv gesetzt", "ueberfaellig": "Zahlung überfällig", "tarif_gesetzt": "Tarif gesetzt", "kuendigung": "Kündigung", "kuendigung_zurueck": "Kündigung zurückgenommen",
   "vertrag_beendet": "Vertrag beendet", "test_abgelaufen": "Testzeit abgelaufen", "zahlungsfrist_abgelaufen": "Zahlungsfrist abgelaufen, gesperrt", "export": "Datenexport geladen", "zustimmung": "Neuen AGB/AV-Fassungen zugestimmt",
-  "zahlung_ok": "Zahlung eingegangen, aktiv", "zahlung_offen": "Zahlung offen, überfällig", "stripe_getrennt": "Verknüpfung mit Stripe entfernt",
+  "zahlung_ok": "Abo läuft, aktiv", "zahlung_offen": "Zahlung offen, überfällig", "stripe_getrennt": "Verknüpfung mit Stripe entfernt",
   "loeschung_begonnen": "Löschung begonnen", "geloescht": "Alle Daten gelöscht"} %}
 <table><thead><tr><th>Zeit</th><th>Wer</th><th>Aktion</th></tr></thead><tbody>
 {% for p in protokoll %}<tr><td>{{ tag(p.zeit) }} {{ p.zeit[11:16] }}</td><td>{{ p.wer }}</td><td>{{ aktionen.get(p.aktion, p.aktion) }}{% if p.objekt %}: {{ p.objekt }}{% endif %}</td></tr>

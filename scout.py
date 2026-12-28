@@ -573,9 +573,16 @@ def cmd_zahlung(cfg, args):
                 sys.exit("Aufruf: python scout.py zahlung trennen KENNUNG --bestaetigt (ein laufendes Abo bei Stripe läuft weiter!)")
             z.trennen(args.kennung, KOMMANDOZEILE)
             return print(f"Verknüpfung von „{args.kennung}“ mit Stripe entfernt")
+        fehler = False
         for kennung in [args.kennung] if args.kennung else z.eintraege():
-            e = z.abgleich(kennung)
-            print(f"{kennung}: {e['abo_status'] or 'kein Abo'}" if e else f"{kennung}: nicht mit Stripe verknüpft")
+            try:
+                e = z.abgleich(kennung)
+                print(f"{kennung}: {e['abo_status'] or 'kein Abo'}" if e else f"{kennung}: nicht mit Stripe verknüpft")
+            except ValueError as f:
+                fehler = True
+                print(f"{kennung}: {f}", file=sys.stderr)
+        if fehler:
+            sys.exit(1)
     except ValueError as e:
         sys.exit(f"Zahlung: {e}")
 

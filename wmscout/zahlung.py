@@ -106,10 +106,11 @@ class Stripe:
         self._schluessel, self.adresse = schluessel, adresse
         self.echt = "_live_" in schluessel
 
-    def __call__(self, methode: str, pfad: str, daten: dict | None = None) -> dict:
-        felder = _flach(daten or {})
+    def __call__(self, methode: str, pfad: str, daten: dict | None = None, einmalig: str | None = None) -> dict:
+        """``einmalig``: Schlüssel, unter dem Stripe eine wiederholte Anfrage erkennt und nicht ein zweites Mal ausführt."""
+        felder, kopf = _flach(daten or {}), {"Stripe-Version": VERSION, **({"Idempotency-Key": einmalig} if einmalig else {})}
         try:
-            r = requests.request(methode, self.adresse + pfad, auth=(self._schluessel, ""), headers={"Stripe-Version": VERSION}, timeout=(5, 20),
+            r = requests.request(methode, self.adresse + pfad, auth=(self._schluessel, ""), headers=kopf, timeout=(5, 20),
                                  allow_redirects=False, **{"params" if methode == "GET" else "data": felder})
             antwort = r.json()
         except (requests.RequestException, ValueError) as e:
@@ -188,10 +189,13 @@ class Zahlung:
     def bereit(self) -> bool:
         return not self.gruende()
 
-    def _ruf(self, methode: str, pfad: str, daten: dict | None = None) -> dict:
-        if not self.e["aktiv"] or self.stripe is None:
+    def _ruf(self, methode: str, pfad: str, daten: dict | None = None, einmalig: str | None = None) -> dict:
+        """``aktiv`` schaltet nur neue Bestellungen: Laufende Abos werden weiter abgeglichen und beendet."""
+        if self.stripe is None:
             raise ZahlungFehler("Die Bezahlung ist nicht eingerichtet")
-        return self.stripe(methode, pfad, daten)
+        if einmalig:
+            einmalig = hashlib.sha256(json.dumps([einmalig, pfad, daten], sort_keys=True).encode()).hexdigest()
+        return self.stripe(methode, pfad, daten, einmalig)
 
     # ---------- Datenbank ----------
     def eintrag(self, kennung: str) -> dict | None:
@@ -269,6 +273,8 @@ class Zahlung:
             raise ZahlungFehler("Bitte eine Zahlungsart wählen")
         adresse = self.pruefe_adresse(adresse)
         with self._sperre:
+            if not self.bestellbar(self.plattform.kunde(kennung), self.eintrag(kennung)):
+                raise StatusKonflikt("Es gibt schon ein Abo oder der Vertrag ist gekündigt – bitte die Seite neu laden")
             z = self._stripe_kunde(kennung, adresse)
             self._abgleich(kennung)                          # lief eine Meldung noch nicht ein, gäbe es sonst zwei Abos
             k, z = self.plattform.kunde(kennung), self.eintrag(kennung)
@@ -276,15 +282,20 @@ class Zahlung:
                 raise StatusKonflikt("Es gibt schon ein Abo oder der Vertrag ist gekündigt – bitte die Seite neu laden")
             if z["sitzung"]:
                 self._sitzung_schliessen(kennung, z["sitzung"])
-            self._merke(kennung, neu_bestellt=int(k["status"] == GEKUENDIGT))
+            if art == UEBERWEISUNG and any(r["status"] != "bezahlt" for r in self.rechnungen(kennung)):
+                raise ZahlungFehler("Es gibt noch eine offene Rechnung – bitte zuerst bezahlen oder eine andere Zahlungsart wählen")
+            # Gilt, bis das Abo da ist oder jemand kündigt: Wer erst nach Ablauf der Testzeit bezahlt, wird wieder aktiv
+            self._merke(kennung, neu_bestellt=1)
             posten, steuer = [{"price": self.e["preise"][tarif], "quantity": 1}], [] if self.e["steuersatz"] == "ohne" else [self.e["steuersatz"]]
             beginn = self._testende(k)
             if art == UEBERWEISUNG:
+                bisher = self._ruf("GET", "subscriptions", {"customer": z["stripe_kunde"], "status": "all", "limit": 100}).get("data") or []
                 self._ruf("POST", "subscriptions", {
                     "customer": z["stripe_kunde"], "items": posten, "collection_method": "send_invoice", "days_until_due": self.e["zahlungsziel_tage"],
                     "default_tax_rates": steuer, "trial_end": beginn, "payment_settings": {
                         "payment_method_types": ["customer_balance"], "payment_method_options": {"customer_balance": {
-                            "funding_type": "bank_transfer", "bank_transfer": {"type": "eu_bank_transfer", "eu_bank_transfer": {"country": "DE"}}}}}})
+                            "funding_type": "bank_transfer", "bank_transfer": {"type": "eu_bank_transfer", "eu_bank_transfer": {"country": "DE"}}}}}},
+                    einmalig=f"{kennung}-{len(bisher)}")
                 self._abgleich(kennung)
                 return None
             s = self._ruf("POST", "checkout/sessions", {
@@ -316,24 +327,33 @@ class Zahlung:
         if z:
             self._ruf("POST", f"customers/{z['stripe_kunde']}", daten)
             return z
-        nummer = _nummer(self._ruf("POST", "customers", daten))
+        nummer = _nummer(self._ruf("POST", "customers", daten, einmalig=kennung))
         with self.plattform.db(schreiben=True) as con:
             con.execute("INSERT INTO zahlungen (kennung, stripe_kunde) VALUES (?,?)", (kennung, nummer))
         return self.eintrag(kennung)
 
-    def _sitzung_schliessen(self, kennung: str, sitzung: str) -> None:
-        """Eine ältere, noch offene Bezahlseite schließen: Sonst ließen sich zwei Abos bezahlen."""
+    def _sitzung_beenden(self, sitzung: str) -> str | None:
+        """Offene Bezahlseite schließen; Ergebnis: ihr Zustand danach („complete“: Der Kunde war schneller)."""
         try:
             self._ruf("POST", f"checkout/sessions/{sitzung}/expire")
+            return "expired"
         except Voruebergehend as e:
             if e.status != 400:
                 raise
-            zustand = self._ruf("GET", f"checkout/sessions/{sitzung}").get("status")
-            if zustand == "complete":                        # gerade eben bezahlt? Ein schon wieder beendetes Abo stört dagegen nicht
-                self._abgleich(kennung)
-            if zustand not in ("complete", "expired") or not self.bestellbar(self.plattform.kunde(kennung), self.eintrag(kennung)):
-                raise StatusKonflikt("Eine frühere Zahlung wird gerade verarbeitet – bitte in ein paar Minuten die Seite neu laden") from None
-        self._merke(kennung, sitzung=None)
+        return self._ruf("GET", f"checkout/sessions/{sitzung}").get("status")
+
+    def _sitzung_schliessen(self, kennung: str, sitzung: str) -> None:
+        """Vor einer neuen Bestellung: Sonst ließen sich zwei Abos bezahlen."""
+        zustand = self._sitzung_beenden(sitzung)
+        if zustand == "complete":                            # gerade eben bezahlt? Ein schon wieder beendetes Abo stört dagegen nicht
+            self._abgleich(kennung)
+        if zustand not in ("complete", "expired") or not self.bestellbar(self.plattform.kunde(kennung), self.eintrag(kennung)):
+            raise StatusKonflikt("Eine frühere Zahlung wird gerade verarbeitet – bitte in ein paar Minuten die Seite neu laden")
+        self._sitzung_vergessen(kennung, sitzung)
+
+    def _sitzung_vergessen(self, kennung: str, sitzung: str) -> None:
+        with self.plattform.db(schreiben=True) as con:
+            con.execute("UPDATE zahlungen SET sitzung=NULL WHERE kennung=? AND sitzung=?", (kennung, sitzung))
 
     # ---------- Kundenportal und Rechnungen ----------
     def portal(self, kennung: str, zurueck: str) -> str:
@@ -369,7 +389,7 @@ class Zahlung:
     def webhook(self, roh: bytes, kopf: str) -> str | None:
         """Geprüfte Meldung auswerten; Ergebnis: Kennung des abgeglichenen Kunden. ``Voruebergehend`` → Stripe sendet die Meldung erneut."""
         ereignis = pruefe_signatur(roh, kopf, self.webhook_geheimnis, self.uhr())
-        if not self.e["aktiv"] or self.stripe is None:
+        if self.stripe is None:
             raise Voruebergehend("Die Bezahlung ist nicht eingerichtet")
         if ereignis.get("livemode") is not getattr(self.stripe, "echt", False):
             log.warning("Stripe: Meldung aus dem %s verworfen", "Echtbetrieb" if ereignis.get("livemode") else "Testmodus")
@@ -394,13 +414,35 @@ class Zahlung:
             return self._abgleich(kennung)
 
     def _abgleich(self, kennung: str) -> dict | None:
+        try:
+            return self._abgleichen(kennung)
+        except (AttributeError, KeyError, IndexError, TypeError) as e:
+            log.error("Stripe: unerwartete Antwort beim Abgleich von „%s“ (%s)", kennung, type(e).__name__)
+            raise ZahlungFehler("Unerwartete Antwort des Zahlungsanbieters") from None
+
+    def _lage(self, kennung: str) -> dict:
+        """Vertrag und Abo in EINER Abfrage: Zwei Abfragen könnten zwischen sich die Zahlung verpassen, die ein anderer Prozess gerade einträgt."""
+        with self.plattform.db() as con:
+            return dict(con.execute("SELECT z.*, k.status, k.ende_am, k.frist, k.geloescht_am FROM zahlungen z JOIN kunden k USING (kennung) WHERE kennung=?",
+                                    (kennung,)).fetchone())
+
+    def _abgleichen(self, kennung: str) -> dict | None:
         z = self.eintrag(kennung)
         if not z:
             return None
+        if z["sitzung"]:                                     # vor dem Abruf der Abos: Was hier noch bezahlt wurde, steht dann in der Liste
+            x = self._lage(kennung)
+            vorbei = x["status"] == GELOESCHT or (x["status"] == GEKUENDIGT and (not x["neu_bestellt"] or self.leben.loeschung_faellig(x)))
+            zustand = self._sitzung_beenden(z["sitzung"]) if vorbei or x["ende_am"] and x["status"] != GEKUENDIGT \
+                else self._ruf("GET", f"checkout/sessions/{z['sitzung']}").get("status")
+            if zustand in ("complete", "expired"):
+                self._sitzung_vergessen(kennung, z["sitzung"])
         beginn = self.uhr()
         abos = [a for a in self._ruf("GET", "subscriptions", {"customer": z["stripe_kunde"], "status": "all", "limit": 100}).get("data") or []
                 if _nummer(a.get("customer")) == z["stripe_kunde"]]
-        laufend = [a for a in abos if a.get("status") in ABO_LAEUFT]
+        if not all(isinstance(a["id"], str) and isinstance(a["status"], str) for a in abos):
+            raise TypeError
+        laufend = [a for a in abos if a["status"] in ABO_LAEUFT]
         abo = next((a for a in laufend if a["id"] == z["stripe_abo"]), None) or next(iter(sorted(laufend, key=lambda a: a.get("status") not in GUT)), None) \
             or next((a for a in abos if a["id"] == z["stripe_abo"]), None)
         if abo:
@@ -410,7 +452,8 @@ class Zahlung:
 
     def _uebernehmen(self, kennung: str, abo: dict, anzahl: int, beginn: float) -> None:
         """Status des Abos speichern und, wenn er sich GEÄNDERT hat, den Status des Kunden nachführen – in einer Transaktion. Ohne Änderung
-        gilt, was der Betreiber inzwischen von Hand entschieden hat."""
+        gilt, was der Betreiber inzwischen von Hand entschieden hat. Ausnahmen: Wer ein Abo hat, ist nicht mehr in der Testzeit, und eine
+        neue Bestellung nimmt den Vertrag wieder auf."""
         posten = ((abo.get("items") or {}).get("data") or [{}])[0]
         preis = _nummer(posten.get("price"))
         tarif = next((t for t, p in self.e["preise"].items() if p == preis), None)
@@ -421,17 +464,16 @@ class Zahlung:
                 return                                       # ein anderer Prozess hat inzwischen einen neueren Stand geholt
             alt = z["abo_status"] if z["stripe_abo"] == abo["id"] else None
             k = con.execute("SELECT * FROM kunden WHERE kennung=?", (kennung,)).fetchone()
-            felder, bestellt = {}, z["neu_bestellt"]
-            if status in GUT and alt not in GUT:
-                if k["status"] in (TEST, UEBERFAELLIG) or (k["status"] == GESPERRT and k["sperrgrund"] == "zahlung"):
+            felder, neu = {}, k["status"] == TEST or (k["status"] == GEKUENDIGT and z["neu_bestellt"])
+            if status in GUT:
+                if neu or (alt not in GUT and (k["status"] == UEBERFAELLIG or (k["status"] == GESPERRT and k["sperrgrund"] == "zahlung"))):
                     felder = {"status": AKTIV, "frist": None, "sperrgrund": None}
-                elif k["status"] == GEKUENDIGT and bestellt:
-                    felder = {"status": AKTIV, "frist": None, "ende_am": None, "ende_von": None}
-                if k["status"] != GEKUENDIGT or felder:
-                    bestellt = 0
-            elif status in OFFEN and alt not in OFFEN and k["status"] == AKTIV:
-                felder = {"status": UEBERFAELLIG, "frist": self.leben.zahlungsfrist()}
-            if tarif and tarif != (z["abo_tarif"] if alt else None) and k["status"] != GELOESCHT:
+            elif status in OFFEN and (neu or (alt not in OFFEN and k["status"] == AKTIV)):
+                felder = {"status": UEBERFAELLIG, "frist": self.leben.zahlungsfrist(), "sperrgrund": None}
+            if felder and k["status"] == GEKUENDIGT:
+                felder.update(ende_am=None, ende_von=None)
+            uebernommen = status in (*GUT, *OFFEN)
+            if uebernommen and tarif and tarif != (z["abo_tarif"] if alt else None) and k["status"] != GELOESCHT:
                 felder["tarif"] = tarif
             if felder:
                 self.plattform.aendern(con, kennung, **felder)
@@ -439,7 +481,8 @@ class Zahlung:
                     self.plattform.protokolliere(con, WER, "zahlung_ok" if felder["status"] == AKTIV else "zahlung_offen", kennung)
                 if felder.get("tarif", k["tarif"]) != k["tarif"]:
                     self.plattform.protokolliere(con, WER, "tarif_gesetzt", f"{kennung}: {tarif}")
-            self._setze(con, kennung, stripe_abo=abo["id"], abo_status=status, abo_tarif=tarif, abo_anzahl=anzahl, neu_bestellt=bestellt, stand=beginn,
+            self._setze(con, kennung, stripe_abo=abo["id"], abo_status=status, abo_tarif=tarif if uebernommen else z["abo_tarif"],
+                        abo_anzahl=anzahl, neu_bestellt=0 if uebernommen else z["neu_bestellt"], stand=beginn,
                         art=UEBERWEISUNG if abo.get("collection_method") == "send_invoice" else ONLINE,
                         bis=self._tag(posten.get("current_period_end")), ende=abo.get("cancel_at"))
         if felder:
@@ -447,25 +490,28 @@ class Zahlung:
 
     def _ende_uebertragen(self, kennung: str, laufend: list[dict]) -> None:
         """Nach dem Vertragsende darf Stripe nichts mehr abbuchen; eine zurückgenommene Kündigung gilt auch dort."""
-        k, z = self.plattform.kunde(kennung), self.eintrag(kennung)
-        soll = self._mitternacht_nach(k["ende_am"]) if k["ende_am"] else None
-        beendet = k["status"] == GELOESCHT or (k["status"] == GEKUENDIGT and not z["neu_bestellt"]) \
-            or (k["status"] != GEKUENDIGT and soll is not None and soll <= self.uhr())
+        x = self._lage(kennung)
+        soll = self._mitternacht_nach(x["ende_am"]) if x["ende_am"] else None
+        wieder = x["status"] == GEKUENDIGT and x["neu_bestellt"]                    # gerade neu bestellt, Zahlung noch nicht bestätigt
+        if wieder:
+            return
+        beendet = x["status"] in (GEKUENDIGT, GELOESCHT) or (soll is not None and soll <= self.uhr())
         for a in laufend:
+            ende = a.get("cancel_at")
             if beendet:
-                neu = self._ruf("DELETE", f"subscriptions/{a['id']}")
-            elif k["status"] == GEKUENDIGT:
-                continue                                     # gerade neu bestellt, Zahlung noch nicht bestätigt
-            elif soll and (not a.get("cancel_at") or a["cancel_at"] > soll):
-                neu = self._ruf("POST", f"subscriptions/{a['id']}", {"cancel_at": soll})
-                self._merke(kennung, ende_gesetzt=soll)
-            elif not soll and a.get("cancel_at") and a["cancel_at"] == z["ende_gesetzt"]:
-                neu = self._ruf("POST", f"subscriptions/{a['id']}", {"cancel_at": ""})
-                self._merke(kennung, ende_gesetzt=None)
+                self._ruf("DELETE", f"subscriptions/{a['id']}")
+                if a["id"] == x["stripe_abo"]:
+                    self._merke(kennung, abo_status="canceled", ende=None)
+                continue
+            if soll and (not ende or ende > soll or (ende != soll and ende == x["ende_gesetzt"])):
+                neu = soll
+            elif not soll and ende and ende == x["ende_gesetzt"]:
+                neu = None
             else:
                 continue
-            if a["id"] == z["stripe_abo"]:
-                self._merke(kennung, abo_status=neu.get("status"), ende=neu.get("cancel_at"))
+            self._ruf("POST", f"subscriptions/{a['id']}", {"cancel_at": neu or ""})
+            # Den Abo-Status aus dieser Antwort nicht speichern: Ein gerade eingetretener Wechsel gälte sonst als schon verarbeitet
+            self._merke(kennung, ende_gesetzt=neu, **({"ende": neu} if a["id"] == x["stripe_abo"] else {}))
 
     def trennen(self, kennung: str, wer: str) -> None:
         """Verknüpfung mit Stripe entfernen, z. B. nach Versuchen im Testmodus. Bei Stripe selbst ändert sich nichts."""
@@ -476,7 +522,7 @@ class Zahlung:
 
     def nachziehen(self, kennung: str) -> threading.Thread | None:
         """Nach einer Kündigung oder deren Rücknahme im Hintergrund abgleichen; misslingt es, holt es die tägliche Wartung nach."""
-        if not self.e["aktiv"] or not self.eintrag(kennung):
+        if not self.eintrag(kennung):
             return None
 
         def lauf():
@@ -490,23 +536,29 @@ class Zahlung:
 
     def wartung(self) -> dict:
         """Tägliche Wartung: erst Zahlungen abgleichen, dann Fristen anwenden, dann beendete Verträge auch bei Stripe beenden."""
-        fehler = self._alle_abgleichen(self.eintraege()) if self.e["aktiv"] else []
-        erg = self.leben.wartung()
-        if self.e["aktiv"]:
-            fehler += self._alle_abgleichen(k for k, _, nach in erg["gewechselt"] if nach == GEKUENDIGT)
+        fehler = self._alle_abgleichen(self.eintraege())
+        erg = self.leben.wartung(zahlung_unklar=fehler)
+        fehler += self._alle_abgleichen(k for k, _, nach in erg["gewechselt"] if nach == GEKUENDIGT and k not in fehler)
         erg["fehler"] = sorted({*erg["fehler"], *fehler})
         return erg
 
     def _alle_abgleichen(self, kennungen) -> list[str]:
-        fehler, kunden = [], self.plattform.kunden()
+        """Kunden ohne gelungenen Abgleich. Ist Stripe mehrmals hintereinander nicht erreichbar, wird der Rest nicht mehr versucht."""
+        fehler, kunden, stumm = [], self.plattform.kunden(), 0
         for kennung in list(kennungen):
             z = self.eintrag(kennung)
-            if not z or (kunden[kennung]["status"] == GELOESCHT and z["abo_status"] not in ABO_LAEUFT):
+            offen = z and (z["abo_status"] in ABO_LAEUFT or z["sitzung"])
+            if not z or (not offen and (kunden[kennung]["status"] == GELOESCHT or self.stripe is None)):
+                continue
+            if stumm >= 3:
+                fehler.append(kennung)
                 continue
             try:
                 self.abgleich(kennung)
-            except MandantenFehler as e:
-                log.error("Zahlung von „%s“ nicht abgeglichen: %s", kennung, e)
+                stumm = 0
+            except Exception as e:  # noqa: BLE001 – ein Kunde hält die anderen nicht auf
+                stumm = stumm + 1 if isinstance(e, Voruebergehend) and not e.status else 0
+                log.error("Zahlung von „%s“ nicht abgeglichen: %s", kennung, e if isinstance(e, MandantenFehler) else type(e).__name__)
                 fehler.append(kennung)
         return fehler
 
@@ -518,8 +570,16 @@ class Zahlung:
         if z and z["abo_status"] in ABO_LAEUFT:
             abo = {"status": z["abo_status"], "art": z["art"], "bis": z["bis"], "ende": self._tag(z["ende"] and z["ende"] - 1),
                    "tarif": (self.leben.tarife["liste"].get(z["abo_tarif"]) or {}).get("name")}
-        bestellbar = self.bestellbar(k, z)
-        return {"abo": abo, "bestellbar": bestellbar, "preise": self.preise() if bestellbar else [], "rechnungen": self.rechnungen(kennung),
+        bestellbar, preise = self.bereit and self.bestellbar(k, z), []
+        if bestellbar:
+            try:
+                preise = self.preise()
+            except Voruebergehend:
+                raise
+            except ZahlungFehler as e:                       # z. B. Preis bei Stripe archiviert: Rechnungen bleiben erreichbar
+                log.error("Bestellung nicht möglich: %s", e)
+                bestellbar = False
+        return {"abo": abo, "bestellbar": bestellbar, "preise": preise, "rechnungen": self.rechnungen(kennung),
                 "portal": z is not None, "ueberweisung": self.e["ueberweisung"], "zahlungsziel": self.e["zahlungsziel_tage"],
                 "online": " oder ".join(ARTEN[a] for a in self.e["zahlungsarten"]),
                 "beginn": k["frist"] if bestellbar and self._testende(k) else None}
@@ -537,6 +597,10 @@ class Zahlung:
             hinweise.append(f"In Stripe zum {date.fromisoformat(self._tag(z['ende'])):%d.%m.%Y} beendet, hier aber nicht gekündigt")
         if laeuft and z["abo_tarif"] != k["tarif"]:
             hinweise.append("Der Tarif hier weicht vom bezahlten Abo ab")
+        if z["abo_status"] == "paused":
+            hinweise.append("Das Abo ist bei Stripe pausiert, der Zugang bleibt offen")
+        if k["status"] == GELOESCHT:
+            hinweise.append("Kundendaten und Rechnungen liegen noch bei Stripe – nach Ablauf der Aufbewahrungsfrist dort löschen")
         if not laeuft and z["abo_status"] and k["status"] in (AKTIV, UEBERFAELLIG):
             hinweise.append("Kein laufendes Abo")
         return {"laeuft": laeuft, "status": z["abo_status"], "art": z["art"], "bis": z["bis"], "hinweise": hinweise,

@@ -11,7 +11,7 @@ import shutil
 import sqlite3
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from contextlib import closing
 from datetime import date, datetime, timedelta
 
@@ -120,6 +120,7 @@ class Lebenszyklus:
             if not k or k["status"] not in (*SCHREIBBAR, GESPERRT) or k["ende_am"]:
                 raise StatusKonflikt(f"Kunde „{kennung}“ ist schon gekündigt oder nicht aktiv")
             self.plattform.aendern(con, kennung, ende_am=tag.isoformat(), ende_von=KUNDE if wer == KUNDE else "Betreiber")
+            con.execute("UPDATE zahlungen SET neu_bestellt=0 WHERE kennung=?", (kennung,))                 # hebt eine offene Bestellung auf
             self.plattform.protokolliere(con, wer, "kuendigung", f"{kennung} zum {tag:%d.%m.%Y}")
         log.info("Kunde „%s“ gekündigt zum %s (%s)", kennung, tag, wer)
         return tag.isoformat()
@@ -156,12 +157,16 @@ class Lebenszyklus:
             return k["geloescht_am"] is None                      # begonnen, nicht zu Ende gebracht
         return k["status"] == GEKUENDIGT and bool(k["frist"]) and k["frist"] < self.heute().isoformat()
 
-    def wartung(self) -> dict:
-        """Fällige Wechsel ausführen und fällige Löschungen melden. Ein Fehler bei einem Kunden hält die anderen nicht auf."""
+    def wartung(self, zahlung_unklar: Collection[str] = ()) -> dict:
+        """Fällige Wechsel ausführen und fällige Löschungen melden. Ein Fehler bei einem Kunden hält die anderen nicht auf.
+        ``zahlung_unklar``: Kunden ohne Abgleich mit Stripe – Testzeit und Zahlungsfrist laufen für sie nicht ab, sie könnten bezahlt haben."""
         erg = {"gewechselt": [], "loeschen": [], "fehler": []}
         for kennung, k in self.plattform.kunden().items():
             try:
-                if w := self.faelliger_wechsel(k):
+                w = self.faelliger_wechsel(k)
+                if w and kennung in zahlung_unklar and w[1] != "vertrag_beendet":
+                    continue
+                if w:
                     self.plattform.wechseln(kennung, k["status"], w[0], AUTOMATISCH, w[1], erwartet={"frist": k["frist"], "ende_am": k["ende_am"]}, **w[2])
                     erg["gewechselt"].append((kennung, k["status"], w[0]))
                 elif self.loeschung_faellig(k):
@@ -193,16 +198,18 @@ class Lebenszyklus:
 
     def loeschen(self, kennung: str, wer: str, unterlagen_uebergeben: bool = False) -> dict:
         """Alle Daten des Kunden endgültig löschen. Zuerst gilt „gelöscht“ (nicht mehr erreichbar), dann verschwinden die Dateien, zuletzt
-        Registrierung, Adressen und Mails. Bleiben: Firma, Kennung, Zeiten, Zustimmungen und Protokoll als Nachweis."""
+        Registrierung, Adressen und Mails. Bleiben: Firma, Kennung, Zeiten, Zustimmungen und Protokoll als Nachweis, außerdem Kundendaten und Rechnungen
+        bei Stripe (Aufbewahrungspflicht des Betreibers; Löschung dort von Hand)."""
         k = self._kunde(kennung)
         if not self.loeschung_faellig(k):
             if k["status"] == GEKUENDIGT and k["frist"]:
                 raise LebenszyklusFehler(f"Der Kunde kann bis {date.fromisoformat(k['frist']):%d.%m.%Y} noch lesen und exportieren – danach löschen")
             raise LebenszyklusFehler(f"Kunde „{kennung}“ ist „{k['status']}“ – gelöscht wird nur nach dem Vertragsende")
         with self.plattform.db() as con:
-            abo = con.execute("SELECT abo_status FROM zahlungen WHERE kennung=?", (kennung,)).fetchone()
-        if abo and abo[0] in ABO_LAEUFT:
-            raise LebenszyklusFehler("Das Abo bei Stripe läuft noch – erst die Wartung ausführen (sie beendet es), dann löschen")
+            z = con.execute("SELECT abo_status, sitzung FROM zahlungen WHERE kennung=?", (kennung,)).fetchone()
+        if z and (z["abo_status"] in ABO_LAEUFT or z["sitzung"]):
+            raise LebenszyklusFehler("Bei Stripe ist noch ein Abo oder eine Bezahlseite offen – erst die Wartung ausführen (sie beendet beides), "
+                                     "dann löschen")
         ordner = mandanten.ordner(self.plattform.cfg, self.plattform.basis, kennung)
         rest = ordner.parent / f"_geloescht-{kennung}"           # keine gültige Kennung: nie wieder als Mandant erkannt
         if ordner.is_symlink() or rest.is_symlink():
