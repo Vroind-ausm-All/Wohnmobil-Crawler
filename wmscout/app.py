@@ -32,6 +32,7 @@ from .web.api import Kontext, bearbeite
 from .web.sicherheit import SICHERHEITS_KOPF
 from . import bewertungsverlauf, datenrechte, kontomail, mandanten
 from .lebenszyklus import KundenKonto, Lebenszyklus
+from .zahlung import Zahlung
 from .zustimmung import Zustimmung
 from .plattform import BEDIENT, GELOESCHT, SCHREIBBAR, Plattform
 from .sicherung import sicherung_ordner as _sicherung_ordner
@@ -322,6 +323,10 @@ class Mandantenwahl:
         kennung = cfg["mandant"]["kennung"]
         suchlauf.gesperrt = lambda: self.ist_gesperrt(kennung)
         k.konto = KundenKonto(self.plattform, kennung)
+        if (zahlung := Zahlung(self.plattform, k.konto.leben)).bereit:
+            k.konto.zahlung = zahlung
+        elif zahlung.e["aktiv"]:
+            log.error("Bezahlung ausgeschaltet: %s", "; ".join(zahlung.gruende()))
         k.zustimmung = Zustimmung(self.plattform, kennung)
         self.kontexte[kennung] = (k, suchlauf)
         return k

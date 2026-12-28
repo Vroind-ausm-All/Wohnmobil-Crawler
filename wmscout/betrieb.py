@@ -119,13 +119,15 @@ def kennzahlen(cfg: dict, basis: Path, kennung: str, monat: str | None = None) -
 TITEL = {"agb": "AGB", "av": "AV-Vertrag"}
 
 
-def uebersicht(leben: Lebenszyklus) -> list[dict]:
+def uebersicht(leben: Lebenszyklus, zahlung=None) -> list[dict]:
     """Alle Kunden mit Zahlen, Vertragsstand und dem, was ansteht (P8c-01/02); gelöschte ohne Zahlen am Ende."""
     p, erg = leben.plattform, []
     hosts, texte = p.hostnamen(), zustimmung.geltende_texte(p)
+    zahlungen = zahlung.eintraege() if zahlung else {}
     for k in p.kunden().values():
         loeschen, wechsel = leben.loeschung_faellig(k), leben.faelliger_wechsel(k)
-        z = {"loeschen": loeschen, "wechsel": wechsel and wechsel[0], "hosts": hosts.get(k["kennung"], []), "voll": []}
+        z = {"loeschen": loeschen, "wechsel": wechsel and wechsel[0], "hosts": hosts.get(k["kennung"], []), "voll": [],
+             "zahlung": zahlung and zahlung.fuer_betreiber(k, zahlungen.get(k["kennung"]))}
         if texte:
             z["zustimmung_offen"] = [f"{TITEL[a]} {texte[a]['version']}" for a in zustimmung.offene(texte, k, p.zustimmungen(k["kennung"]))]
         if k["status"] != GELOESCHT:

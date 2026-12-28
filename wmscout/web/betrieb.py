@@ -25,6 +25,7 @@ from ..mandanten import MandantenFehler
 from ..migrationen import MigrationsFehler
 from ..lebenszyklus import AKTIONEN, Lebenszyklus
 from ..plattform import Plattform, StatusKonflikt
+from ..zahlung import Zahlung
 from .api import STATIC, Antwort
 from .portal import STATISCH, PortalAnfrage
 from .sicherheit import LoginBremse, vorlagen_umgebung
@@ -43,6 +44,7 @@ class BetriebKontext:
         self.p = {"vertrauter_proxy": False}                     # ``PortalAnfrage``: Weiterleitungs-Kopfzeilen nie glauben
         self.plattform, self.registrierungen = Plattform(cfg, basis), reg.Registrierungen(cfg, basis)
         self.leben = Lebenszyklus(self.plattform)                # MandantenFehler bei falscher Konfiguration (kunden, tarife)
+        self.zahlung = Zahlung(self.plattform, self.leben)
         self.zugaenge, self.bremse = betrieb.Zugaenge(self.plattform), LoginBremse(uhr=uhr)
         self.sitzungen: dict[str, dict] = {}
         self.sperre, self.aktion = threading.Lock(), threading.Lock()                   # Sitzungen bzw. eine Aktion nach der anderen
@@ -119,7 +121,7 @@ class BetriebAnfrage(PortalAnfrage):
         for a in antraege:
             a["tage"] = (heute - datetime.fromisoformat(a["bestaetigt"]).date()).days if a["bestaetigt"] else None
         return self.html(k.env.get_template("betrieb.html").render(
-            name=s["name"], csrf=s["csrf"], kunden=betrieb.uebersicht(k.leben), tarife=k.leben.tarife["liste"], heute=heute.isoformat(),
+            name=s["name"], csrf=s["csrf"], kunden=betrieb.uebersicht(k.leben, k.zahlung), tarife=k.leben.tarife["liste"], heute=heute.isoformat(),
             zaehler=betrieb.ZAEHLER, ueberwachung=ueberwachung.anzeige(k.basis), protokoll=k.plattform.protokoll(50),
             antraege=[a for a in antraege if a["status"] == reg.BESTAETIGT], unbestaetigt=sum(a["status"] == reg.UNBESTAETIGT for a in antraege),
             erinnern=ERINNERN_TAGE, monat=f"{heute:%m/%Y}"))
@@ -138,7 +140,7 @@ class BetriebAnfrage(PortalAnfrage):
             return self.json(200, {"ok": True})
         if self.pfad == "/api/wartung":
             with self.k.aktion:
-                erg = self.k.leben.wartung()
+                erg = self.k.zahlung.wartung()
             return self.json(200, {"ok": not erg["fehler"], "gewechselt": len(erg["gewechselt"]), "fehler_bei": erg["fehler"]})
         if m := re.fullmatch(r"/api/kunden/([a-z0-9-]{1,40})/([a-z-]{1,30})", self.pfad):
             with self.k.aktion:
@@ -170,9 +172,12 @@ class BetriebAnfrage(PortalAnfrage):
         elif aktion == "kuendigen":
             if not isinstance(daten.get("ende"), str):
                 raise Antwort(400, "Vertragsende fehlt")
-            return {"ok": True, "ende": leben.kuendigen(kennung, wer, daten["ende"], sofort=True)}
+            ende = leben.kuendigen(kennung, wer, daten["ende"], sofort=True)
+            self.k.zahlung.nachziehen(kennung)
+            return {"ok": True, "ende": ende}
         elif aktion == "kuendigung-zurueck":
             leben.kuendigung_zuruecknehmen(kennung, wer)
+            self.k.zahlung.nachziehen(kennung)
         elif aktion == "loeschen":
             if daten.get("bestaetigt") != kennung:
                 raise Antwort(400, "Löscht alle Daten des Kunden endgültig – zur Bestätigung die Kennung eingeben")

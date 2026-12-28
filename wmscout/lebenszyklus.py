@@ -28,6 +28,8 @@ AKTIONEN = {"sperren": (SCHREIBBAR, GESPERRT), "entsperren": ((GESPERRT,), AKTIV
 PROTOKOLL = {"sperren": "gesperrt", "entsperren": "entsperrt", "aktivieren": "aktiviert", "ueberfaellig": "ueberfaellig"}
 
 
+# Status eines Abos bei Stripe, in denen noch abgerechnet wird (``zahlung.py``)
+ABO_LAEUFT = ("trialing", "active", "past_due", "unpaid", "incomplete", "paused")
 # Tabelle → Bedingung: Hier stecken Kaufunterlagen, die der Kunde aufbewahren muss
 KAEUFE = {"ankaeufe": "1", "anzeigen": "status='gekauft'", "verkaufsanfragen": "status='gekauft'", "besichtigungen": "endpreis IS NOT NULL"}
 
@@ -69,6 +71,9 @@ class Lebenszyklus:
         test = self.e["test_tage"]
         return {"status": TEST if test else AKTIV, "frist": self._in(test) if test else None, "tarif": self.tarife["standard"]}
 
+    def zahlungsfrist(self) -> str:
+        return self._in(self.e["zahlungsfrist_tage"])
+
     # ---------- Betreiber ----------
     def aktion(self, kennung: str, aktion: str, wer: str) -> str:
         von, nach = AKTIONEN[aktion]
@@ -77,14 +82,14 @@ class Lebenszyklus:
             raise StatusKonflikt(f"Kunde „{kennung}“ ist „{k['status']}“ – „{aktion}“ ist nicht möglich, bitte neu laden")
         felder = {"frist": None}
         if aktion == "ueberfaellig":
-            felder["frist"] = self._in(self.e["zahlungsfrist_tage"])
+            felder["frist"] = self.zahlungsfrist()
         elif aktion == "sperren" and k["status"] == TEST:
             felder = {}                                          # die Testzeit läuft weiter und gilt nach dem Entsperren wieder
         elif aktion == "entsperren" and k["frist"] and k["frist"] >= self.heute().isoformat():
             nach, felder = TEST, {}
         elif k["status"] == GEKUENDIGT:
             felder.update(ende_am=None, ende_von=None)                             # Kündigung zurückgenommen
-        self.plattform.wechseln(kennung, k["status"], nach, wer, PROTOKOLL[aktion], **felder)
+        self.plattform.wechseln(kennung, k["status"], nach, wer, PROTOKOLL[aktion], sperrgrund=None, **felder)
         return nach
 
     def tarif_setzen(self, kennung: str, tarif: str | None, wer: str) -> None:
@@ -143,7 +148,7 @@ class Lebenszyklus:
             # Nur-Lesen-Zeit ab dem Wechsel, nicht ab dem Vertragsende: Lief die Wartung eine Weile nicht, verlöre der Kunde sonst Zeit für den Export
             return GEKUENDIGT, aktion, {"ende_am": ende, "export_am": None, "frist": self._in(self.e["loeschen_nach_tagen"])}
         if k["status"] == UEBERFAELLIG and abgelaufen:
-            return GESPERRT, "zahlungsfrist_abgelaufen", {"frist": None}
+            return GESPERRT, "zahlungsfrist_abgelaufen", {"frist": None, "sperrgrund": "zahlung"}
         return None
 
     def loeschung_faellig(self, k: dict) -> bool:
@@ -194,6 +199,10 @@ class Lebenszyklus:
             if k["status"] == GEKUENDIGT and k["frist"]:
                 raise LebenszyklusFehler(f"Der Kunde kann bis {date.fromisoformat(k['frist']):%d.%m.%Y} noch lesen und exportieren – danach löschen")
             raise LebenszyklusFehler(f"Kunde „{kennung}“ ist „{k['status']}“ – gelöscht wird nur nach dem Vertragsende")
+        with self.plattform.db() as con:
+            abo = con.execute("SELECT abo_status FROM zahlungen WHERE kennung=?", (kennung,)).fetchone()
+        if abo and abo[0] in ABO_LAEUFT:
+            raise LebenszyklusFehler("Das Abo bei Stripe läuft noch – erst die Wartung ausführen (sie beendet es), dann löschen")
         ordner = mandanten.ordner(self.plattform.cfg, self.plattform.basis, kennung)
         rest = ordner.parent / f"_geloescht-{kennung}"           # keine gültige Kennung: nie wieder als Mandant erkannt
         if ordner.is_symlink() or rest.is_symlink():
@@ -242,6 +251,7 @@ class KundenKonto:
 
     def __init__(self, plattform: Plattform, kennung: str, heute: Callable[[], date] = date.today):
         self.leben, self.kennung = Lebenszyklus(plattform, heute), kennung
+        self.zahlung = None                                      # ``Zahlung`` in der App, wenn eingerichtet (P8c-03)
         self.ordner = mandanten.ordner(plattform.cfg, plattform.basis, kennung)
         self._stand: dict | None = None
         self._speicher, self._sperre = (0.0, 0), threading.Lock()
@@ -290,7 +300,9 @@ class KundenKonto:
             return f"Ihre Testzeit läuft bis {tag(k['frist'])}. Danach können Sie nur noch lesen und exportieren."
         if k["status"] == UEBERFAELLIG:
             return ("Eine Zahlung ist überfällig." + (f" Ohne Zahlungseingang ist ab dem {tag(self.leben._in(1, date.fromisoformat(k['frist'])))} nur noch "
-                    "Lesen möglich." if k["frist"] else "") + " Bitte wenden Sie sich an den Anbieter.")
+                    "Lesen möglich." if k["frist"] else "") + (
+                        " Bitte prüfen Sie unter „Vertrag und Daten“ Ihre Zahlungsart oder bezahlen Sie die offene Rechnung." if self.zahlung else
+                        " Bitte wenden Sie sich an den Anbieter."))
         return None
 
     def kuendigen(self, ende: str | None) -> str:
