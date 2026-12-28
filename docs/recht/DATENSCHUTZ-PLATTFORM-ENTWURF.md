@@ -38,9 +38,10 @@ Zeitpunkt und Version der Zustimmung zu AGB und AV-Vertrag, Status des Kontos (z
 
 ## 4. Bezahlung
 
-Die Zahlung erfolgt über [ZAHLUNGSANBIETER] mit den Zahlungsarten PayPal, Klarna und Überweisung [soweit angeboten]. Zahlungsdaten gibt
+Die Zahlung erfolgt über Stripe [Vertragspartner und Anschrift ergänzen] mit SEPA-Lastschrift, PayPal oder Überweisung. Firma, Anschrift und
+E-Mail-Adresse für die Rechnung übermittelt der Anbieter an Stripe. Zahlungsdaten gibt
 der Kunde **nur auf der Seite des Zahlungsanbieters** ein; der Anbieter erhält davon nur den Zahlungsstatus (z. B. bezahlt, fehlgeschlagen),
-eine Kunden- und Rechnungsreferenz und den Betrag. Der Zahlungsanbieter und ggf. PayPal bzw. Klarna verarbeiten die Daten in eigener
+eine Kunden- und Rechnungsreferenz und den Betrag. Der Zahlungsanbieter und ggf. PayPal verarbeiten die Daten in eigener
 Verantwortung nach ihren Datenschutzhinweisen [Links einfügen]; dabei kann eine Bonitäts- oder Identitätsprüfung durch diese Anbieter
 stattfinden.
 
@@ -54,7 +55,7 @@ erfolgt im Auftrag des Kunden (AV-Vertrag). Nicht zuordenbare Mails werden ohne 
 
 ## 6. Empfänger
 
-Hoster [HOSTER] und Mail-Anbieter [MAIL-ANBIETER] als Auftragsverarbeiter, [SMTP-DIENST] für den Versand, [ZAHLUNGSANBIETER] für die
+Hoster [HOSTER] und Mail-Anbieter [MAIL-ANBIETER] als Auftragsverarbeiter, [SMTP-DIENST] für den Versand, Stripe für die
 Bezahlung, Steuerberatung im Rahmen der Buchhaltung. Keine Weitergabe zu Werbezwecken. [Drittlandübermittlung: je Anbieter prüfen und
 hier angeben, z. B. Angemessenheitsbeschluss oder Standardvertragsklauseln.]
 

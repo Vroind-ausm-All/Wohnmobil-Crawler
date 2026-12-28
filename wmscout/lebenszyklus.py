@@ -11,7 +11,7 @@ import shutil
 import sqlite3
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from contextlib import closing
 from datetime import date, datetime, timedelta
 
@@ -28,6 +28,8 @@ AKTIONEN = {"sperren": (SCHREIBBAR, GESPERRT), "entsperren": ((GESPERRT,), AKTIV
 PROTOKOLL = {"sperren": "gesperrt", "entsperren": "entsperrt", "aktivieren": "aktiviert", "ueberfaellig": "ueberfaellig"}
 
 
+# Status eines Abos bei Stripe, in denen noch abgerechnet wird (``zahlung.py``)
+ABO_LAEUFT = ("trialing", "active", "past_due", "unpaid", "incomplete", "paused")
 # Tabelle → Bedingung: Hier stecken Kaufunterlagen, die der Kunde aufbewahren muss
 KAEUFE = {"ankaeufe": "1", "anzeigen": "status='gekauft'", "verkaufsanfragen": "status='gekauft'", "besichtigungen": "endpreis IS NOT NULL"}
 
@@ -69,6 +71,9 @@ class Lebenszyklus:
         test = self.e["test_tage"]
         return {"status": TEST if test else AKTIV, "frist": self._in(test) if test else None, "tarif": self.tarife["standard"]}
 
+    def zahlungsfrist(self) -> str:
+        return self._in(self.e["zahlungsfrist_tage"])
+
     # ---------- Betreiber ----------
     def aktion(self, kennung: str, aktion: str, wer: str) -> str:
         von, nach = AKTIONEN[aktion]
@@ -77,14 +82,14 @@ class Lebenszyklus:
             raise StatusKonflikt(f"Kunde „{kennung}“ ist „{k['status']}“ – „{aktion}“ ist nicht möglich, bitte neu laden")
         felder = {"frist": None}
         if aktion == "ueberfaellig":
-            felder["frist"] = self._in(self.e["zahlungsfrist_tage"])
+            felder["frist"] = self.zahlungsfrist()
         elif aktion == "sperren" and k["status"] == TEST:
             felder = {}                                          # die Testzeit läuft weiter und gilt nach dem Entsperren wieder
         elif aktion == "entsperren" and k["frist"] and k["frist"] >= self.heute().isoformat():
             nach, felder = TEST, {}
         elif k["status"] == GEKUENDIGT:
             felder.update(ende_am=None, ende_von=None)                             # Kündigung zurückgenommen
-        self.plattform.wechseln(kennung, k["status"], nach, wer, PROTOKOLL[aktion], **felder)
+        self.plattform.wechseln(kennung, k["status"], nach, wer, PROTOKOLL[aktion], sperrgrund=None, **felder)
         return nach
 
     def tarif_setzen(self, kennung: str, tarif: str | None, wer: str) -> None:
@@ -115,6 +120,7 @@ class Lebenszyklus:
             if not k or k["status"] not in (*SCHREIBBAR, GESPERRT) or k["ende_am"]:
                 raise StatusKonflikt(f"Kunde „{kennung}“ ist schon gekündigt oder nicht aktiv")
             self.plattform.aendern(con, kennung, ende_am=tag.isoformat(), ende_von=KUNDE if wer == KUNDE else "Betreiber")
+            con.execute("UPDATE zahlungen SET neu_bestellt=0 WHERE kennung=?", (kennung,))                 # hebt eine offene Bestellung auf
             self.plattform.protokolliere(con, wer, "kuendigung", f"{kennung} zum {tag:%d.%m.%Y}")
         log.info("Kunde „%s“ gekündigt zum %s (%s)", kennung, tag, wer)
         return tag.isoformat()
@@ -143,7 +149,7 @@ class Lebenszyklus:
             # Nur-Lesen-Zeit ab dem Wechsel, nicht ab dem Vertragsende: Lief die Wartung eine Weile nicht, verlöre der Kunde sonst Zeit für den Export
             return GEKUENDIGT, aktion, {"ende_am": ende, "export_am": None, "frist": self._in(self.e["loeschen_nach_tagen"])}
         if k["status"] == UEBERFAELLIG and abgelaufen:
-            return GESPERRT, "zahlungsfrist_abgelaufen", {"frist": None}
+            return GESPERRT, "zahlungsfrist_abgelaufen", {"frist": None, "sperrgrund": "zahlung"}
         return None
 
     def loeschung_faellig(self, k: dict) -> bool:
@@ -151,12 +157,16 @@ class Lebenszyklus:
             return k["geloescht_am"] is None                      # begonnen, nicht zu Ende gebracht
         return k["status"] == GEKUENDIGT and bool(k["frist"]) and k["frist"] < self.heute().isoformat()
 
-    def wartung(self) -> dict:
-        """Fällige Wechsel ausführen und fällige Löschungen melden. Ein Fehler bei einem Kunden hält die anderen nicht auf."""
+    def wartung(self, zahlung_unklar: Collection[str] = ()) -> dict:
+        """Fällige Wechsel ausführen und fällige Löschungen melden. Ein Fehler bei einem Kunden hält die anderen nicht auf.
+        ``zahlung_unklar``: Kunden ohne Abgleich mit Stripe – Testzeit und Zahlungsfrist laufen für sie nicht ab, sie könnten bezahlt haben."""
         erg = {"gewechselt": [], "loeschen": [], "fehler": []}
         for kennung, k in self.plattform.kunden().items():
             try:
-                if w := self.faelliger_wechsel(k):
+                w = self.faelliger_wechsel(k)
+                if w and kennung in zahlung_unklar and w[1] != "vertrag_beendet":
+                    continue
+                if w:
                     self.plattform.wechseln(kennung, k["status"], w[0], AUTOMATISCH, w[1], erwartet={"frist": k["frist"], "ende_am": k["ende_am"]}, **w[2])
                     erg["gewechselt"].append((kennung, k["status"], w[0]))
                 elif self.loeschung_faellig(k):
@@ -188,12 +198,18 @@ class Lebenszyklus:
 
     def loeschen(self, kennung: str, wer: str, unterlagen_uebergeben: bool = False) -> dict:
         """Alle Daten des Kunden endgültig löschen. Zuerst gilt „gelöscht“ (nicht mehr erreichbar), dann verschwinden die Dateien, zuletzt
-        Registrierung, Adressen und Mails. Bleiben: Firma, Kennung, Zeiten, Zustimmungen und Protokoll als Nachweis."""
+        Registrierung, Adressen und Mails. Bleiben: Firma, Kennung, Zeiten, Zustimmungen und Protokoll als Nachweis, außerdem Kundendaten und Rechnungen
+        bei Stripe (Aufbewahrungspflicht des Betreibers; Löschung dort von Hand)."""
         k = self._kunde(kennung)
         if not self.loeschung_faellig(k):
             if k["status"] == GEKUENDIGT and k["frist"]:
                 raise LebenszyklusFehler(f"Der Kunde kann bis {date.fromisoformat(k['frist']):%d.%m.%Y} noch lesen und exportieren – danach löschen")
             raise LebenszyklusFehler(f"Kunde „{kennung}“ ist „{k['status']}“ – gelöscht wird nur nach dem Vertragsende")
+        with self.plattform.db() as con:
+            z = con.execute("SELECT abo_status, sitzung FROM zahlungen WHERE kennung=?", (kennung,)).fetchone()
+        if z and (z["abo_status"] in ABO_LAEUFT or z["sitzung"]):
+            raise LebenszyklusFehler("Bei Stripe ist noch ein Abo oder eine Bezahlseite offen – erst die Wartung ausführen (sie beendet beides), "
+                                     "dann löschen")
         ordner = mandanten.ordner(self.plattform.cfg, self.plattform.basis, kennung)
         rest = ordner.parent / f"_geloescht-{kennung}"           # keine gültige Kennung: nie wieder als Mandant erkannt
         if ordner.is_symlink() or rest.is_symlink():
@@ -242,6 +258,7 @@ class KundenKonto:
 
     def __init__(self, plattform: Plattform, kennung: str, heute: Callable[[], date] = date.today):
         self.leben, self.kennung = Lebenszyklus(plattform, heute), kennung
+        self.zahlung = None                                      # ``Zahlung`` in der App, wenn eingerichtet (P8c-03)
         self.ordner = mandanten.ordner(plattform.cfg, plattform.basis, kennung)
         self._stand: dict | None = None
         self._speicher, self._sperre = (0.0, 0), threading.Lock()
@@ -290,7 +307,9 @@ class KundenKonto:
             return f"Ihre Testzeit läuft bis {tag(k['frist'])}. Danach können Sie nur noch lesen und exportieren."
         if k["status"] == UEBERFAELLIG:
             return ("Eine Zahlung ist überfällig." + (f" Ohne Zahlungseingang ist ab dem {tag(self.leben._in(1, date.fromisoformat(k['frist'])))} nur noch "
-                    "Lesen möglich." if k["frist"] else "") + " Bitte wenden Sie sich an den Anbieter.")
+                    "Lesen möglich." if k["frist"] else "") + (
+                        " Bitte prüfen Sie unter „Vertrag und Daten“ Ihre Zahlungsart oder bezahlen Sie die offene Rechnung." if self.zahlung else
+                        " Bitte wenden Sie sich an den Anbieter."))
         return None
 
     def kuendigen(self, ende: str | None) -> str:

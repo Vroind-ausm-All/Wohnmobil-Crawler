@@ -59,6 +59,12 @@ SCHRITTE = {
     4: ("ALTER TABLE kunden ADD COLUMN frist TEXT", "ALTER TABLE kunden ADD COLUMN ende_am TEXT",
         "ALTER TABLE kunden ADD COLUMN ende_von TEXT", "ALTER TABLE kunden ADD COLUMN export_am TEXT",
         "ALTER TABLE kunden ADD COLUMN geloescht_am TEXT"),
+    # Bezahlung (P8c-03, ``zahlung.py``): nur Kennungen und Status von Stripe, keine Zahlungsdaten. ``sperrgrund`` „zahlung“: Eine eingegangene
+    # Zahlung hebt nur diese Sperre auf, nie eine des Betreibers
+    5: ("ALTER TABLE kunden ADD COLUMN sperrgrund TEXT",
+        "CREATE TABLE zahlungen (kennung TEXT PRIMARY KEY REFERENCES kunden(kennung), stripe_kunde TEXT NOT NULL UNIQUE, stripe_abo TEXT, "
+        "abo_status TEXT, abo_tarif TEXT, abo_anzahl INTEGER, art TEXT, bis TEXT, ende INTEGER, ende_gesetzt INTEGER, sitzung TEXT, "
+        "neu_bestellt INTEGER NOT NULL DEFAULT 0, stand REAL)"),
 }
 SCHEMA = max(SCHRITTE)
 

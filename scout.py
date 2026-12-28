@@ -511,6 +511,7 @@ def cmd_betrieb(cfg, args):
     from wmscout.lebenszyklus import AKTIONEN, Lebenszyklus
     from wmscout.plattform import KOMMANDOZEILE
     from wmscout.web.betrieb import starte_betrieb
+    from wmscout.zahlung import Zahlung
     p = Plattform(cfg, BASIS)
     try:
         if args.aktion == "start":
@@ -520,7 +521,7 @@ def cmd_betrieb(cfg, args):
                 print(f"{z['zeit'].replace('T', ' ')}  {z['wer']:<20} {z['aktion']}{': ' + z['objekt'] if z['objekt'] else ''}")
             return
         if args.aktion == "wartung":
-            erg = Lebenszyklus(p).wartung()
+            erg = Zahlung(p).wartung()
             for kennung, von, nach in erg["gewechselt"]:
                 print(f"Kunde „{kennung}“: {von} → {nach}")
             for kennung in erg["loeschen"]:
@@ -557,6 +558,33 @@ def cmd_betrieb(cfg, args):
         sys.exit(f"Betrieb: {e}")
     except OSError as e:
         sys.exit(f"Port belegt oder nicht verfügbar: {e}")
+
+
+def cmd_zahlung(cfg, args):
+    """Bezahlung über Stripe (P8c-03): Einrichtung prüfen, Abos abgleichen, Verknüpfung nach Versuchen im Testmodus entfernen."""
+    from wmscout.plattform import KOMMANDOZEILE
+    from wmscout.zahlung import Zahlung
+    try:
+        z = Zahlung(Plattform(cfg, BASIS))
+        if args.aktion == "pruefen":
+            return print("\n".join(z.pruefen()))
+        if args.aktion == "trennen":
+            if not args.kennung or not args.bestaetigt:
+                sys.exit("Aufruf: python scout.py zahlung trennen KENNUNG --bestaetigt (ein laufendes Abo bei Stripe läuft weiter!)")
+            z.trennen(args.kennung, KOMMANDOZEILE)
+            return print(f"Verknüpfung von „{args.kennung}“ mit Stripe entfernt")
+        fehler = False
+        for kennung in [args.kennung] if args.kennung else z.eintraege():
+            try:
+                e = z.abgleich(kennung)
+                print(f"{kennung}: {e['abo_status'] or 'kein Abo'}" if e else f"{kennung}: nicht mit Stripe verknüpft")
+            except ValueError as f:
+                fehler = True
+                print(f"{kennung}: {f}", file=sys.stderr)
+        if fehler:
+            sys.exit(1)
+    except ValueError as e:
+        sys.exit(f"Zahlung: {e}")
 
 
 def cmd_ueberwachung(cfg, args):
@@ -1157,6 +1185,10 @@ def main():
     bt.add_argument("--ende", help="nur kuendigen: letzter Vertragstag JJJJ-MM-TT (Standard: heute plus Kündigungsfrist)")
     bt.add_argument("--bestaetigt", action="store_true", help="nur loeschen: alle Daten des Kunden endgültig löschen")
     bt.add_argument("--unterlagen-uebergeben", action="store_true", help="nur loeschen: Kaufunterlagen sind übergeben (Kunde mit Ankäufen, aber ohne Export)")
+    za = sub.add_parser("zahlung", help="Bezahlung über Stripe: Einrichtung prüfen, Abos abgleichen, Verknüpfung entfernen")
+    za.add_argument("aktion", choices=["pruefen", "abgleich", "trennen"])
+    za.add_argument("kennung", nargs="?")
+    za.add_argument("--bestaetigt", action="store_true", help="nur trennen")
     uw = sub.add_parser("ueberwachung", help="prüfen: Dienste, Sicherungen, Speicherplatz, Mailversand; mit --melden Alarm per Mail")
     uw.add_argument("--melden", action="store_true", help="für den Timer: Störungen und Entwarnung per Mail an den Betreiber")
     uw.add_argument("--testmail", action="store_true", help="nur einen Testalarm senden")
@@ -1202,7 +1234,8 @@ def main():
 
     cfg = lade_config(args.config)
     try:
-        if (args.cmd in ("mandant", "eingang", "kontomail", "plattform", "registrierung", "betrieb", "ueberwachung") or (args.cmd == "app" and args.mandanten)
+        if (args.cmd in ("mandant", "eingang", "kontomail", "plattform", "registrierung", "betrieb", "ueberwachung", "zahlung")
+                or (args.cmd == "app" and args.mandanten)
                 or (args.cmd in ("datenschutz", "sichern") and args.alle_mandanten)):
             logging_einrichten(cfg)
             if args.cmd == "mandant":
@@ -1211,6 +1244,8 @@ def main():
                 return cmd_plattform(cfg, args)
             if args.cmd == "betrieb":
                 return cmd_betrieb(cfg, args)
+            if args.cmd == "zahlung":
+                return cmd_zahlung(cfg, args)
             if args.cmd == "ueberwachung":
                 return cmd_ueberwachung(cfg, args)
             if args.cmd == "registrierung":

@@ -43,6 +43,7 @@ from ..audit import AuditSpeicher, einordnen
 from ..nutzung import nutzung
 from ..deal import DealSpeicher
 from .. import zwei_faktor
+from ..zahlung import Voruebergehend, ZahlungFehler
 from ..zwei_faktor import ZweiFaktor
 from ..registrierung import absaetze
 from ..team import hash_passwort, pruefe_passwort
@@ -388,7 +389,7 @@ def _bild_bytes(daten_url: str) -> bytes:
 
 # Gesperrter Mandant (P8b-07): nur lesen. Erlaubt bleiben An- und Abmelden, das eigene Passwort, reine Vorschauen – und Löschpflichten nach DSGVO
 _TROTZ_SPERRE = re.compile(r"/api/(?:login|logout|passwort/(?:vergessen|neu)|einladung/pruefen|suche/vorschau|einstellungen/vorschau"
-                           r"|datenschutz/ausfuehren|verkaufsanfrage/[0-9]+/widerruf|konto/kuendigen|konto/kuendigung-zurueck|zwei-faktor/[a-z]+)")
+                           r"|datenschutz/ausfuehren|verkaufsanfrage/[0-9]+/widerruf|konto/kuendigen|konto/kuendigung-zurueck|konto/zahlung/[a-z]+|zwei-faktor/[a-z]+)")
 # Seiten, die eine fällige Zustimmung zu neuen AGB/AV-Fassungen vorschaltet (P8c-05); Vertrag, Export und Auskunft bleiben offen
 _VOR_ZUSTIMMUNG = {"/", "/m", "/einrichtung", "/einstellungen", "/zugaenge", "/haendler", "/standorte", "/eingang", "/abdeckung", "/kennzahlen",
                    "/kalibrierung", "/status", "/ankaeufe", "/verkaufen", "/anfragen"}
@@ -1436,7 +1437,7 @@ class Anfrage:
         if k.konto is not None:
             leben = k.konto.leben
             extra = {"stand": k.konto.stand(), "tarif": k.konto.tarif(), "verbrauch": k.konto.verbrauch(k.db.con), "hinweis": k.konto.hinweis(),
-                     "hart": leben.tarife["hart"], "fristen": leben.e, "fruehestens": leben.fruehestes_ende()}
+                     "hart": leben.tarife["hart"], "fristen": leben.e, "fruehestens": leben.fruehestes_ende(), "zahlung": k.konto.zahlung is not None}
         if k.zustimmung is not None:
             extra |= {"zustimmung": self.offene_zustimmung(), "nachweise": k.zustimmung.nachweise()}
         return k.env.get_template("konto.html").render(firma=k.cfg["anschreiben"]["firma"], token=self.csrf, **extra)
@@ -1464,6 +1465,44 @@ class Anfrage:
             raise Antwort(503, "Zurzeit nicht möglich – bitte später erneut versuchen") from e
         return {"ok": True}
 
+    def _stripe_nachziehen(self):
+        if self.k.konto.zahlung:
+            self.k.konto.zahlung.nachziehen(self.k.konto.kennung)
+
+    def zahlung(self, daten: dict | None = None):
+        """Abo, Rechnungen, Bezahlseite und Kundenportal (P8c-03/04) – nur Inhaber; Anfragen an Stripe ohne globale Sperre."""
+        k, was = self.k, self.pfad.rsplit("/", 1)[1]
+        with k.sperre:
+            self.pruefe_zugriff(aendernd=daten is not None)
+            if daten is not None:
+                self.pruefe_sperre()
+            self.nur_inhaber()
+            konto = k.konto
+            zurueck = k.app_link("/konto")
+        if konto is None or konto.zahlung is None or (daten is not None and was not in ("bestellen", "portal", "pruefen")):
+            raise Antwort(404, "nicht gefunden")
+        z, kennung = konto.zahlung, konto.kennung
+        try:
+            if daten is None:
+                return self.json(200, z.fuer_kunden(kennung))
+            if was == "bestellen":
+                if daten.get("bestaetigt") is not True:
+                    raise Antwort(400, "Bestätigung fehlt")
+                return self.json(200, {"ok": True, "weiter": z.bestellen(kennung, daten.get("tarif"), daten.get("art"), daten.get("adresse"), zurueck)})
+            if was == "portal":
+                return self.json(200, {"ok": True, "weiter": z.portal(kennung, zurueck)})
+            z.abgleich(kennung)
+            return self.json(200, {"ok": True})
+        except StatusKonflikt as e:
+            raise Antwort(409, str(e)) from e
+        except Voruebergehend as e:
+            raise Antwort(503, str(e)) from e
+        except ZahlungFehler as e:
+            raise Antwort(400, str(e)) from e
+        except MandantenFehler as e:
+            log.error("Zahlung: %s", e)
+            raise Antwort(503, "Zurzeit nicht möglich – bitte später erneut versuchen") from e
+
     def konto_aendern(self, daten: dict) -> dict:
         self.nur_inhaber()
         if self.k.konto is None:
@@ -1472,8 +1511,11 @@ class Anfrage:
             if self.pfad.endswith("/kuendigen"):
                 if daten.get("bestaetigt") is not True or not isinstance(daten.get("ende"), str):
                     raise Antwort(400, "Vertragsende und Bestätigung fehlen")
-                return {"ok": True, "ende": self.k.konto.kuendigen(daten["ende"])}
+                ende = self.k.konto.kuendigen(daten["ende"])
+                self._stripe_nachziehen()
+                return {"ok": True, "ende": ende}
             self.k.konto.kuendigung_zuruecknehmen()
+            self._stripe_nachziehen()
         except StatusKonflikt:
             raise Antwort(409, "Der Vertrag hat sich inzwischen geändert – bitte die Seite neu laden") from None
         except LebenszyklusFehler as e:
@@ -2851,6 +2893,10 @@ def _bearbeite(a: Anfrage, handler, k: Kontext, methode: str):
                 return a.zwei_faktor_aendern(daten)
             if m := re.fullmatch(r"/api/zugaenge/(\w+)/test", a.pfad):
                 return a.zugang_testen(m.group(1))                 # Anfrage an den Anbieter ohne globale Sperre (F4)
+            if a.pfad.startswith("/api/konto/zahlung/"):
+                return a.zahlung(daten)                            # ebenso (P8c-03)
+        elif a.pfad == "/api/konto/zahlung":
+            return a.zahlung()
         with k.sperre:
             try:
                 a.pruefe_zugriff(aendernd=methode == "POST" and a.pfad != "/api/login")

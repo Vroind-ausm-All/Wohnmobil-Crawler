@@ -405,6 +405,17 @@ tarife:
     betrieb: {name: "Betrieb (Platzhalter)", nutzer: 10, standorte: 5, verkaufsanfragen: 300, speicher_mb: 10000}
     unbegrenzt: {name: "Unbegrenzt (Platzhalter)", nutzer: 0, standorte: 0, verkaufsanfragen: 0, speicher_mb: 0}
 
+# Bezahlung über Stripe (P8c-03/04, ADR-083, docs/SERVERBETRIEB.md Abschnitt 17). Schlüssel nur als Umgebungsvariablen SCOUT_STRIPE_SCHLUESSEL
+# und SCOUT_STRIPE_WEBHOOK. Einrichtung prüfen: python scout.py zahlung pruefen
+zahlung:
+  aktiv: false                     # Freigabe durch den Betreiber
+  preise: {}                       # je Tarif aus „tarife“ der Preis bei Stripe, z. B. {start: price_abc, betrieb: price_def}
+  steuersatz: ""                   # Steuersatz bei Stripe (txr_…) oder „ohne“ – mit dem Steuerberater klären
+  zahlungsarten: [sepa_debit, paypal]          # Bezahlseite; möglich auch card
+  ueberweisung: true               # Rechnung mit Zahlungsziel statt automatischer Abbuchung
+  zahlungsziel_tage: 14
+  portal_konfiguration: ""         # optional: Kundenportal ohne Kündigung (bpc_…)
+
 # --- 7b. Team ---------------------------------------------------
 # Gilt nur, wenn Nutzer angelegt sind (python scout.py nutzer anlegen …). Wer ein Inserat übernimmt, reserviert es für
 # die eingestellte Zeit; danach ist es wieder frei, solange noch kein Kontakt bestätigt wurde.

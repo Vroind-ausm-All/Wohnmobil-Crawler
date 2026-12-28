@@ -21,6 +21,7 @@ from .. import kontomail
 from .. import registrierung as reg
 from ..registrierung import absaetze
 from ..mandanten import MandantenFehler
+from ..zahlung import SignaturFalsch, Zahlung
 from .api import STATIC, Antwort
 from .portal import STATISCH, Bremse, PortalAnfrage, Signierer
 from .sicherheit import vorlagen_umgebung
@@ -28,6 +29,7 @@ from .sicherheit import vorlagen_umgebung
 log = logging.getLogger("scout.registrierung")
 
 MAX_JSON = 5_000
+MAX_MELDUNG = 512_000                                            # Meldungen von Stripe
 TEXTWEGE = {"/agb": "agb", "/av-vertrag": "av", "/datenschutz": "datenschutz"}
 NEUTRAL = ("Bitte prüfen Sie Ihr Postfach: Wir haben Ihnen eine E-Mail mit dem nächsten Schritt geschickt. Sie kann ein paar Minuten brauchen. "
            "Keine E-Mail bekommen? Unsere Kontaktdaten stehen im Impressum.")
@@ -48,6 +50,8 @@ class PlattformKontext:
         self.ip_sendungen = Bremse(self.p["sendungen_je_ip_minute"], 60)
         self.stuendlich = Bremse(1, 3600, uhr)
         self.env = vorlagen_umgebung(basis)
+        self.stripe_gewarnt = 0.0
+        self.zahlung = Zahlung(self.registrierungen.plattform, uhr=uhr)         # MandantenFehler bei falscher Konfiguration
 
     def paar(self, ip: str, email: str) -> str:
         """Schlüssel für ``ip_und_adresse`` – nur als Hash im Speicher, weil er einen Tag lang gilt."""
@@ -122,7 +126,26 @@ class PlattformAnfrage(PortalAnfrage):
             return self.json(200, {"ok": True})
         raise Antwort(404, "nicht gefunden")
 
+    def stripe(self):
+        """Meldungen von Stripe (P8c-03). Statt Herkunft und Bremse schützt die Signatur über den unveränderten Inhalt."""
+        try:
+            laenge = int(self.h.headers.get("Content-Length") or 0)
+        except ValueError:
+            raise Antwort(400, "ungültige Länge") from None
+        if not 0 < laenge <= MAX_MELDUNG:
+            raise Antwort(413 if laenge > 0 else 400, "ungültige Länge")
+        try:
+            self.k.zahlung.webhook(self.h.rfile.read(laenge), self.h.headers.get("Stripe-Signature") or "")
+        except SignaturFalsch as e:
+            if self.k.uhr() - self.k.stripe_gewarnt > 60:   # die Adresse ist öffentlich: das Log nicht volllaufen lassen
+                self.k.stripe_gewarnt = self.k.uhr()
+                log.warning("Stripe: Meldung abgelehnt (%s)", e)
+            raise Antwort(400, "ungültige Signatur") from None
+        return self.json(200, {"ok": True})
+
     def post(self):
+        if self.pfad == "/api/stripe":
+            return self.stripe()
         wege = {"/api/registrierung": self.registrieren, "/api/registrierung/bestaetigen": self.bestaetigen}
         if self.pfad not in wege:
             raise Antwort(404, "nicht gefunden")

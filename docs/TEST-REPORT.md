@@ -4,6 +4,20 @@ Nur tatsächlich ausgeführte Prüfungen. Nicht Ausgeführtes steht unter „nic
 
 ---
 
+## Großpaket D – P8c-03, P8c-04: Bezahlung über Stripe (28.12.2026) · REVIEW
+
+| Prüfung | Ergebnis |
+|---|---|
+| Vollsuite (Linux, Python 3.13), nach den QA-Korrekturen, in drei parallelen Teilen | 3296 passed (1019 + 963 + 1314) |
+| `tests/test_zahlung.py` (Bestellung, Signatur, doppelte und vertauschte Meldungen, Verzug, Kündigung, Ausfall, zwei Instanzen, Migration v4→v5) gegen ein **nachgebildetes** Stripe | bestanden (in Vollsuite) |
+| Klicktest in Chromium, 375 und 1100 px, nach den QA-Korrekturen: bestellen, abbrechen, bezahlen, Verzug, Kundenportal, Ausfall, Betreiber-Verwaltung | in Ordnung, keine Überbreite |
+| `ruff check .` | grün |
+| QA-Review (qa-security-reviewer) | **Ablehnung**; K1, K2, H1–H5, M1–M6 und die meisten niedrigen Befunde behoben; Korrekturen nicht erneut durch QA geprüft |
+| Echtes Stripe (auch Testmodus), echte Zahlungen, Steuer auf Rechnungen | **nicht geprüft** |
+| Windows | **nicht geprüft** (CI nach dem Push) |
+
+---
+
 ## Großpaket C – Phase 8d: CSP, CSRF je Anmeldung, Überwachung (28.12.2026) · REVIEW
 
 | Prüfung | Ergebnis |

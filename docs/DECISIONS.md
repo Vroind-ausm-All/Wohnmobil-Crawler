@@ -1880,3 +1880,28 @@ Format: Kontext · Entscheidung · Alternativen · Folgen. Status: **gilt**, **v
   5. **Alarme nennen nur Dienst, Kennung und Zahlen**, keine Personendaten.
 * **Folgen / offen:** Timer und Empfänger sind ab Werk aus (Regel 13). Den Ausfall des ganzen Servers bemerkt nur ein externer Dienst; Auswahl
   beim Betreiber. Der externe Penetrationstest steht weiter aus und wird durch diese Maßnahmen nicht ersetzt.
+
+## ADR-083 – Bezahlung über Stripe: Abgleich statt Auswertung der Meldung · angenommen (28.12.2026)
+
+* **Kontext:** P8c-03/04. Der Betreiber hat nach dem Vergleich von Stripe, Mollie und Paddle Stripe gewählt: Lastschrift, PayPal und Überweisung.
+  Klarna entfällt, weil es bei Stripe nicht für Geschäftskunden vorgesehen ist.
+* **Entscheidung:**
+  1. **Eine Meldung (Webhook) ist nur der Anlass, den Stand bei Stripe abzurufen.** Doppelte, verspätete und vertauschte Meldungen schaden so
+     nicht, eine Ereignistabelle entfällt, und die tägliche Wartung holt verlorene Meldungen nach. Zugeordnet wird nur über die hier
+     gespeicherte Kundennummer.
+  2. **Der Kundenstatus folgt nur einer Änderung des Abo-Status.** Entscheidungen des Betreibers bleiben bestehen. Ein laufendes Abo hebt nur
+     eine Sperre auf, die durch Zahlungsverzug entstand (`sperrgrund`). Ausnahmen, damit niemand zahlt und trotzdem endet: Testzeit plus Abo
+     wird immer „aktiv“, und eine Bestellung gilt weiter, wenn die Testzeit vor der Zahlung abläuft. Ohne gelungenen Abgleich laufen Testzeit
+     und Zahlungsfrist nicht ab; ein gekündigter Vertrag endet trotzdem.
+  3. **Überweisung läuft als Abo mit Rechnung und Zahlungsziel**, weil Stripes Bezahlseite sie für Abos nicht anbietet. Sie gibt den Zugang vor
+     dem Zahlungseingang frei, deshalb nicht bei einer noch offenen Rechnung.
+  4. **Preise stehen nur bei Stripe**; die App zeigt sie von dort an. Anzeige und Rechnung können nicht auseinanderlaufen.
+  5. **Das Vertragsende gilt hier.** Kündigung und Rücknahme werden an Stripe übertragen, die Wartung wiederholt es. Ein bei Stripe
+     beendetes Abo beendet den Vertrag nicht, sondern erscheint als Hinweis in der Betreiber-Verwaltung.
+  6. **Keine neue Abhängigkeit:** ein schmaler Zugang mit `requests` und fester Version der Schnittstelle. Gespeichert werden Kennungen und
+     Status, keine Zahlungsdaten und keine Rechnungsadresse.
+  7. **`aktiv` schaltet nur neue Bestellungen.** Laufende Abos werden auch danach abgeglichen und beendet; dafür muss der Schlüssel bleiben.
+* **Folgen / offen:** Ab Werk aus. Ein bei Stripe storniertes Abo lässt den Kunden aktiv, bis der Betreiber handelt. Rückbuchungen Wochen nach der
+  Zahlung wertet die App nicht aus; Stripe meldet sie dem Betreiber. Geprüft ist nur gegen ein nachgebildetes Stripe; vor dem Start ist die Liste in SERVERBETRIEB Abschnitt 17 im
+  Testmodus abzuarbeiten. Tarifwechsel eines laufenden Abos macht der Betreiber in Stripe. Steuerfragen (E-Rechnung, Pflichtangaben) klärt
+  der Steuerberater.

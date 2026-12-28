@@ -38,10 +38,10 @@
 ## § 4 Vergütung, Zahlung
 
 1. Es gelten die Preise des bei der Bestellung gewählten Tarifs [TARIFE – F19, später festzulegen], zuzüglich gesetzlicher Umsatzsteuer.
-2. Die Abrechnung erfolgt [monatlich/jährlich] im Voraus über [ZAHLUNGSANBIETER]. Zahlungsarten: **PayPal, Klarna, Überweisung**
-   [soweit vom Zahlungsanbieter für wiederkehrende Zahlungen von Unternehmern angeboten – vor Veröffentlichung prüfen]. Zahlungsdaten
+2. Die Abrechnung erfolgt [monatlich/jährlich] im Voraus über den Zahlungsanbieter Stripe [Vertragspartner und Anschrift
+   ergänzen]. Zahlungsarten: **SEPA-Lastschrift, PayPal, Überweisung** (Rechnung, zahlbar innerhalb von [14] Tagen). Zahlungsdaten
    gibt der Kunde ausschließlich auf der Seite des Zahlungsanbieters ein; der Anbieter speichert keine Konto- oder Kartendaten.
-3. Rechnungen werden elektronisch bereitgestellt [über den Zahlungsanbieter, im Kundenkonto abrufbar].
+3. Rechnungen werden elektronisch über den Zahlungsanbieter bereitgestellt und sind im Kundenkonto abrufbar.
 4. Bei Zahlungsverzug weist die Software zunächst darauf hin. Nach [14] Tagen und erfolgloser Mahnung darf der Anbieter den Zugang auf
    **Nur-Lesen** beschränken; Lesen und Datenexport bleiben möglich. Weitere Rechte bleiben unberührt.
 5. Preisänderungen kündigt der Anbieter mit mindestens [6] Wochen Frist in Textform an; der Kunde kann zum Wirksamwerden kündigen.

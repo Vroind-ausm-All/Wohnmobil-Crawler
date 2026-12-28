@@ -12,6 +12,8 @@ main{max-width:760px;margin:0 auto;padding:16px 16px 48px}
 nav.oben{display:flex;gap:12px;justify-content:flex-end;font-size:14px;flex-wrap:wrap}
 .menge{margin:12px 0} .menge div{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .menge progress{width:100%;height:10px;accent-color:#24524a} .menge.hinweis-stufe progress{accent-color:#a86a00} .menge.voll progress{accent-color:#a8322a}
+#zahlung fieldset{border:0;padding:0;margin:12px 0} #zahlung fieldset label{display:flex;gap:8px;align-items:center;min-height:36px} #zahlung fieldset input{width:auto;min-height:0;margin:0;flex:none}
+.ort{display:grid;grid-template-columns:110px 1fr;gap:12px} .rechnung{display:flex;flex-wrap:wrap;gap:4px 14px;padding:8px 0;border-top:1px solid var(--line)}
 .karte p{margin:6px 0} .karte form .knopf,details .knopf{margin-top:8px} .ok{color:var(--gruen,#2f7d32)}
 </style>
 </head>
@@ -34,6 +36,25 @@ nav.oben{display:flex;gap:12px;justify-content:flex-end;font-size:14px;flex-wrap
       <label>Vertragsende<input type="date" id="ende" value="{{ fruehestens }}" min="{{ fruehestens }}"></label>
       <button class="knopf gefahr" type="button" id="kuendigen">Kündigen</button></details>{% endif %}{% endif %}
   </div>
+  {% if zahlung %}<h2>Zahlung und Rechnungen</h2>
+  <div class="karte" id="zahlung" aria-live="polite"><p class="leise" id="z-stand">Wird geladen …</p>
+    <form id="z-form" hidden>
+      <label>Tarif<select id="z-tarif" required></select></label>
+      <fieldset><legend>Zahlungsart</legend><label id="z-online"><input type="radio" name="art" value="online" checked> <span></span></label>
+        <label id="z-ueberweisung"><input type="radio" name="art" value="ueberweisung"> <span></span></label></fieldset>
+      <p>Angaben für die Rechnung</p>
+      <label>Firma<input name="firma" required maxlength="200" autocomplete="organization" value="{{ firma }}"></label>
+      <label>Straße und Hausnummer<input name="strasse" required maxlength="200" autocomplete="street-address"></label>
+      <div class="ort"><label>PLZ<input name="plz" required pattern="[0-9]{5}" maxlength="5" inputmode="numeric" autocomplete="postal-code"></label>
+        <label>Ort<input name="ort" required maxlength="100" autocomplete="address-level2"></label></div>
+      <label>E-Mail für Rechnungen<input name="email" type="email" required maxlength="254" autocomplete="email"></label>
+      <p><b id="z-preis"></b></p>
+      <p class="leise" id="z-hinweis"></p>
+      <button class="knopf primaer" type="submit" id="z-bestellen">Zahlungspflichtig bestellen</button>
+    </form>
+    <div id="z-rechnungen"></div>
+    <button class="knopf klein" type="button" id="z-portal" hidden>Zahlungsart und Rechnungsdaten ändern</button>
+  </div>{% endif %}
   {% if zustimmung or nachweise %}<h2>AGB und AV-Vertrag</h2>
   <div class="karte" id="zustimmungen">
     {% if zustimmung %}<p><b>Es gibt neue Fassungen.</b> <a href="/zustimmung?weiter=%2Fkonto">Ansehen und zustimmen</a></p>
@@ -74,6 +95,60 @@ nav.oben{display:flex;gap:12px;justify-content:flex-end;font-size:14px;flex-wrap
       return r.json().catch(function(){ return {}; }).then(function(x){ if(!r.ok) throw new Error(x.fehler || ('Fehler ' + r.status)); location.reload(); });
     }).catch(function(e){ knopf.disabled = false; meldung.textContent = e.message; meldung.focus(); });
   }
+  function $(id){ return document.getElementById(id); }
+  function datum(t){ var d = t.split('-'); return d[2] + '.' + d[1] + '.' + d[0]; }
+  function post(url, d){
+    return fetch(url, {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json','X-Scout-Token':TOKEN}, body:JSON.stringify(d || {})}).then(function(r){
+      if(r.status === 401){ location.href = '/login?weiter=%2Fkonto'; return new Promise(function(){}); }
+      return r.json().catch(function(){ return {}; }).then(function(x){ if(!r.ok) throw new Error(x.fehler || ('Fehler ' + r.status)); return x; });
+    });
+  }
+  function zahlung(){
+    var kasten = $('zahlung'); if(!kasten) return;
+    var form = $('z-form'), antwort = new URLSearchParams(location.search).get('zahlung'), vorher = Promise.resolve();
+    if(antwort){ history.replaceState(null, '', '/konto'); }
+    if(antwort === 'ok') vorher = post('/api/konto/zahlung/pruefen').catch(function(){});
+    vorher.then(function(){ return fetch('/api/konto/zahlung', {credentials:'same-origin'}); }).then(function(r){
+      return r.json().then(function(x){ if(!r.ok) throw new Error(x.fehler); return x; });
+    }).then(function(x){
+      var text = 'Zurzeit besteht kein Abo.';
+      if(x.abo) text = ({trialing: 'Ihr Abo ist abgeschlossen. Die erste Zahlung wird nach der Testzeit fällig.', active: 'Ihr Abo läuft.', incomplete: 'Die erste Zahlung wird noch verarbeitet.',
+        past_due: 'Eine Zahlung ist offen.', unpaid: 'Eine Zahlung ist offen.'}[x.abo.status] || 'Ihr Abo pausiert.') + (x.abo.tarif ? ' Tarif: ' + x.abo.tarif + '.' : '')
+        + (x.abo.ende ? ' Es endet am ' + datum(x.abo.ende) + '.' : x.abo.bis ? ' Bezahlzeitraum bis ' + datum(x.abo.bis) + '.' : '')
+        + (x.abo.art === 'ueberweisung' ? ' Sie zahlen per Überweisung; Rechnungen mit Bankverbindung kommen per E-Mail.' : '');
+      else if(antwort === 'ok') text = 'Vielen Dank. Ihre Zahlung wird noch verarbeitet, bitte laden Sie die Seite in ein paar Minuten neu.';
+      else if(antwort === 'abgebrochen') text = 'Die Bestellung wurde abgebrochen. Es wurde nichts abgebucht.';
+      $('z-stand').textContent = text; $('z-stand').className = '';
+      $('z-portal').hidden = !x.portal;
+      if(x.bestellbar && !(antwort === 'ok' && !x.abo)){
+        x.preise.forEach(function(p){ var o = document.createElement('option'); o.value = p.tarif; o.textContent = p.name; $('z-tarif').appendChild(o); });
+        $('z-tarif').onchange = function(){ var p = x.preise[$('z-tarif').selectedIndex]; $('z-preis').textContent = p.name + ': ' + p.preis; }; $('z-tarif').onchange();
+        $('z-online').querySelector('span').textContent = x.online + ' (weiter zur Bezahlseite von Stripe)';
+        $('z-ueberweisung').querySelector('span').textContent = 'Überweisung (Rechnung, zahlbar in ' + x.zahlungsziel + ' Tagen)';
+        $('z-online').hidden = !x.online; $('z-ueberweisung').hidden = !x.ueberweisung;
+        if(!x.online) $('z-ueberweisung').querySelector('input').checked = true;
+        $('z-hinweis').textContent = (x.beginn ? 'Das Abo beginnt nach Ihrer Testzeit, die bis ' + datum(x.beginn) + ' läuft. ' : 'Das Abo beginnt sofort. ') + 'Es verlängert sich automatisch, bis Sie kündigen.';
+        form.hidden = false;
+      }
+      x.rechnungen.forEach(function(r, i){
+        var z = document.createElement('div'); z.className = 'rechnung';
+        [datum(r.datum), r.nummer, r.betrag, r.status + (r.faellig ? ', fällig am ' + datum(r.faellig) : '')].forEach(function(t){ var s = document.createElement('span'); s.textContent = t; z.appendChild(s); });
+        [[r.seite, r.faellig || r.status !== 'bezahlt' ? 'Ansehen und bezahlen' : 'Ansehen'], [r.pdf, 'PDF']].forEach(function(l){
+          if(!l[0]) return; var a = document.createElement('a'); a.href = l[0]; a.textContent = l[1]; a.target = '_blank'; a.rel = 'noopener noreferrer'; z.appendChild(a); });
+        $('z-rechnungen').appendChild(z);
+      });
+    }).catch(function(e){ $('z-stand').textContent = 'Zahlungsdaten sind zurzeit nicht abrufbar. ' + (e.message || ''); });
+    function los(knopf, url, d){
+      knopf.disabled = true; meldung.textContent = '';
+      post(url, d).then(function(x){ if(x.weiter) location.href = x.weiter; else location.reload(); }, function(e){ knopf.disabled = false; meldung.textContent = e.message; meldung.focus(); });
+    }
+    form.onsubmit = function(e){
+      e.preventDefault(); var a = {}; ['firma', 'strasse', 'plz', 'ort', 'email'].forEach(function(f){ a[f] = form.elements[f].value; });
+      los($('z-bestellen'), '/api/konto/zahlung/bestellen', {tarif: $('z-tarif').value, art: form.elements.art.value, adresse: a, bestaetigt: true});
+    };
+    $('z-portal').onclick = function(){ los(this, '/api/konto/zahlung/portal'); };
+  }
+  zahlung();
   var k = document.getElementById('kuendigen'), z = document.getElementById('zurueck');
   if(k) k.onclick = function(){
     var ende = document.getElementById('ende').value, t = ende.split('-');

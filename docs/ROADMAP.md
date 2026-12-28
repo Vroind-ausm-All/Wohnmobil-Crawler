@@ -290,7 +290,7 @@ Auftrag des Betreibers am 19.11.2026: „Arbeite Phase 8 aus bis 8c“. **Nur Pl
 (Regel 14). Details, Zielbild, Abnahmekriterien und Betreiber-Entscheidungen F15–F21: [PHASE8-SAAS.md](PHASE8-SAAS.md); Entscheidungen:
 ADR-070. Empfohlen vorab: Pilot mit 1–2 Kunden ohne neuen Code (Mandanten per Hand, `docs/SERVERBETRIEB.md`).
 Entscheidungen 14.12.2026: F15 SaaS und Installation; F3 gemeinsames Postfach; F16 Domain noch offen (voraussichtlich IONOS); F18 PayPal,
-Klarna, Überweisung; F19 später; F20 Freischaltung durch den Betreiber; F21 Erstfassungen in `docs/recht/` (Prüfung durch den Betreiber).
+Klarna, Überweisung (am 28.12.2026 geändert: Stripe mit Lastschrift, PayPal und Überweisung, ohne Klarna); F19 später; F20 Freischaltung durch den Betreiber; F21 Erstfassungen in `docs/recht/` (Prüfung durch den Betreiber).
 
 | ID | Prio | Paket | Agent | Abhängig | Status |
 |---|---|---|---|---|---|
@@ -308,14 +308,14 @@ Klarna, Überweisung; F19 später; F20 Freischaltung durch den Betreiber; F21 Er
 | P8b-08 | P1 | Kündigung, Datenexport je Mandant, Auskunft nach Art. 15 | scout-data-engineer | P8b-02 | DONE (PR #78, ADR-080) |
 | P8c-01 | P2 | Tarife und Kontingente, Verbrauchsanzeige, weiche/harte Grenzen | acquisition-analyst | P8b-02, F19 | DONE (PR #78, ADR-080; Mengen sind Platzhalter bis F19) |
 | P8c-02 | P1 | Status-Lebenszyklus Test → aktiv → überfällig → gesperrt → gekündigt → gelöscht | scout-data-engineer | P8b-02 | DONE (PR #78, ADR-080) |
-| P8c-03 | P1 | Zahlungsanbieter: gehostete Bezahlseite, Kundenportal, signierte Webhooks | source-integrations, qa-security-reviewer | Anbieterwahl, Konto | BLOCKED (Regel 13, Zahlungsarten entschieden) |
-| P8c-04 | P2 | Rechnungen über den Zahlungsanbieter | source-integrations | P8c-03 | BLOCKED |
+| P8c-03 | P1 | Zahlungsanbieter: gehostete Bezahlseite, Kundenportal, signierte Webhooks | source-integrations, qa-security-reviewer | Stripe-Konto des Betreibers | REVIEW (Großpaket D, ADR-083; ab Werk aus, **gegen echtes Stripe nicht geprüft**) |
+| P8c-04 | P2 | Rechnungen über den Zahlungsanbieter | source-integrations | P8c-03 | REVIEW (Großpaket D; steuerliche Prüfung offen) |
 | P8c-05 | P1 | Rechtstexte der Plattform als Vorlagen (AGB, AV-Vertrag mit TOM, Unterauftragsverarbeiter, Datenschutz), versionierte Zustimmung | Orchestrator | – | DONE (PR #79, ADR-081; Entwürfe in `docs/recht/`, **Prüfung durch Anwalt offen**) |
 | P8c-06 | P3 | Hinweise in der App: Schätzung, §25a keine Steuerberatung, Quellenverantwortung | scout-ui-engineer | – | DONE (PR #79, ADR-081) |
 
 Aus 8d vorgezogen: Zwei-Faktor-Anmeldung für Inhaber – DONE (PR #79, ADR-081, Schema v27).
 
-Sicherheit und Betrieb aus 8d (Großpaket C, ADR-082) – REVIEW: Skripte nur mit Einmal-Kennzeichen (CSP), CSRF-Token je Anmeldung, Überwachung
+Sicherheit und Betrieb aus 8d (Großpaket C, ADR-082) – DONE (PR #80): Skripte nur mit Einmal-Kennzeichen (CSP), CSRF-Token je Anmeldung, Überwachung
 mit Alarm per Mail (Timer und Empfänger ab Werk aus).
 
 Später (8d): Penetrationstest (extern), Staging, gesteuerte Updates, P7-04b.

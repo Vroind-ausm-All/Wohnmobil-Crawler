@@ -17,7 +17,7 @@ Verantwortlicher; Vorlage dafür bleibt Aufgabe des Kunden bzw. eine spätere Vo
 ## Platzhalter
 
 `[ANBIETER]` Firma des Betreibers mit Rechtsform · `[ANSCHRIFT]` · `[VERTRETEN DURCH]` · `[E-MAIL]` · `[DOMAIN]` (F16, noch offen,
-voraussichtlich bei IONOS) · `[GERICHTSSTAND]` · `[DATENSCHUTZBEAUFTRAGTER]` (falls bestellt) · `[ZAHLUNGSANBIETER]` (F18) ·
+voraussichtlich bei IONOS) · `[GERICHTSSTAND]` · `[DATENSCHUTZBEAUFTRAGTER]` (falls bestellt) ·
 `[HOSTER]` · `[TARIFE]` (F19, später) · `[VERSION]`/`[DATUM]`.
 
 ## Fragen an die rechtliche Prüfung
@@ -28,8 +28,8 @@ voraussichtlich bei IONOS) · `[GERICHTSSTAND]` · `[DATENSCHUTZBEAUFTRAGTER]` (
    (F3). Die Verantwortung für die Nutzung der Börsen-Inhalte (Nutzungsbedingungen der Börse, Urheber-/Datenbankrecht, DSGVO bei
    Anbieternamen) liegt beim Kunden – ausreichend in AGB § 5 geregelt?
 3. **Haftungsbegrenzung** für Bewertungen/Max-EK (Schätzungen) und die §25a-Kalkulation (keine Steuerberatung) – AGB § 7.
-4. **Klarna und Überweisung im Abo:** ob der gewählte Zahlungsanbieter Klarna für wiederkehrende B2B-Zahlungen anbietet, ist **zu prüfen**
-   (siehe `docs/PHASE8-SAAS.md`, F18). Zahlungsarten in AGB § 4 erst nach der Anbieterwahl festschreiben.
+4. **Zahlungsanbieter Stripe (F18, ohne Klarna):** Vertragspartner und Anschrift ergänzen, Rolle (eigener Verantwortlicher oder
+   Auftragsverarbeiter) und Übermittlung in Drittländer prüfen. PayPal nur nennen, wenn es für Abos freigeschaltet ist.
 5. **Aufbewahrung** der Kaufunterlagen (10 Jahre, nur Meldung) und Löschung nach Vertragsende (AV § 10) – Fristen bestätigen.
 6. **Drittlandübermittlung:** abhängig von Hoster, Mail- und Zahlungsanbieter (Anlage 3) – vor Vertragsschluss je Anbieter klären.
 7. **Verbraucher ausgeschlossen:** Registrierung nur für Unternehmer (§ 14 BGB) – reicht die Bestätigung bei der Registrierung?

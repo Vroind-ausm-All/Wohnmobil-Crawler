@@ -62,6 +62,8 @@ td,th{text-align:left!important;vertical-align:top;padding:4px 8px 4px 0;border-
   {% if k.status == "test" and k.frist %}<p>Testzeit bis {{ tag(k.frist) }}.</p>{% elif k.status == "ueberfaellig" and k.frist %}<p>Zahlungsfrist bis {{ tag(k.frist) }}, danach nur lesen.</p>
   {% elif k.status == "gekuendigt" %}<p>Vertragsende {{ tag(k.ende_am) }}. {% if k.loeschen %}<b>Die Löschung ist fällig.</b>{% else %}Lesen und Export bis {{ tag(k.frist) }}, danach löschen.{% endif %} Letzter Export: {{ tag(k.export_am) }}.</p>
   {% if k.unterlagen %}<p class="fehler">Der Kunde hat Käufe, aber seit Vertragsende keinen Export geladen (Aufbewahrung 10 Jahre).</p>{% endif %}{% endif %}
+  {% if k.zahlung %}<p>Abo: {{ {"trialing": "läuft, Zahlung nach der Testzeit", "active": "läuft", "past_due": "Zahlung offen", "unpaid": "Zahlung offen", "incomplete": "erste Zahlung offen", "paused": "pausiert", "canceled": "beendet"}.get(k.zahlung.status, "noch keins") }}{% if k.zahlung.laeuft %}{{ ", per Überweisung" if k.zahlung.art == "ueberweisung" }}{% if k.zahlung.bis %}, Zeitraum bis {{ tag(k.zahlung.bis) }}{% endif %}{% endif %} · <a href="{{ k.zahlung.link }}" target="_blank" rel="noopener noreferrer">In Stripe öffnen</a></p>
+  {% for h in k.zahlung.hinweise %}<p class="fehler">{{ h }}.</p>{% endfor %}{% endif %}
   {% if k.status not in ("wartet", "anlage") %}
   <div class="reihe">
     {% if k.status in ("test", "ueberfaellig", "gekuendigt") %}<button class="knopf klein" type="button" data-aktion="aktivieren">{{ {"test": "Auf aktiv setzen", "ueberfaellig": "Zahlung ist da"}.get(k.status, "Vertrag wieder aufnehmen") }}</button>{% endif %}
@@ -81,6 +83,7 @@ td,th{text-align:left!important;vertical-align:top;padding:4px 8px 4px 0;border-
 
 {% for k in kunden if k.status == "geloescht" %}{% if loop.first %}<h2>Gelöschte Kunden</h2>{% endif %}
 <section class="karte" data-kunde="{{ k.kennung }}" data-name="{{ k.name }}"><p>{{ k.name }} · {{ k.kennung }} · {% if k.geloescht_am %}gelöscht am {{ tag(k.geloescht_am) }}{% else %}<b>Löschen wurde abgebrochen</b>{% endif %}</p>
+{% if k.zahlung %}{% for h in k.zahlung.hinweise %}<p>{{ h }}.</p>{% endfor %}<p><a href="{{ k.zahlung.link }}" target="_blank" rel="noopener noreferrer">In Stripe öffnen</a></p>{% endif %}
   {% if k.loeschen %}<button class="knopf klein gefahr" type="button" data-loeschen>Löschen abschließen</button>{% endif %}</section>{% endfor %}
 
 <h2>Protokoll</h2>
@@ -88,6 +91,7 @@ td,th{text-align:left!important;vertical-align:top;padding:4px 8px 4px 0;border-
   "angelegt": "Kunde angelegt", "anmeldung": "angemeldet", "anmeldung_fehlgeschlagen": "Anmeldung fehlgeschlagen", "zugang_gesetzt": "Zugang gesetzt", "zugang_geloescht": "Zugang gelöscht",
   "aktiviert": "Kunde auf aktiv gesetzt", "ueberfaellig": "Zahlung überfällig", "tarif_gesetzt": "Tarif gesetzt", "kuendigung": "Kündigung", "kuendigung_zurueck": "Kündigung zurückgenommen",
   "vertrag_beendet": "Vertrag beendet", "test_abgelaufen": "Testzeit abgelaufen", "zahlungsfrist_abgelaufen": "Zahlungsfrist abgelaufen, gesperrt", "export": "Datenexport geladen", "zustimmung": "Neuen AGB/AV-Fassungen zugestimmt",
+  "zahlung_ok": "Abo läuft, aktiv", "zahlung_offen": "Zahlung offen, überfällig", "stripe_getrennt": "Verknüpfung mit Stripe entfernt",
   "loeschung_begonnen": "Löschung begonnen", "geloescht": "Alle Daten gelöscht"} %}
 <table><thead><tr><th>Zeit</th><th>Wer</th><th>Aktion</th></tr></thead><tbody>
 {% for p in protokoll %}<tr><td>{{ tag(p.zeit) }} {{ p.zeit[11:16] }}</td><td>{{ p.wer }}</td><td>{{ aktionen.get(p.aktion, p.aktion) }}{% if p.objekt %}: {{ p.objekt }}{% endif %}</td></tr>

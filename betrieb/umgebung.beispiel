@@ -21,3 +21,7 @@ SCOUT_POSTFACH_PASSWORT=
 # Konto-Mails (P8b-01, config.yaml → konto_mails), nur wenn genutzt
 SCOUT_KONTOMAIL_BENUTZER=
 SCOUT_KONTOMAIL_PASSWORT=
+
+# Bezahlung über Stripe (P8c-03, config.yaml → zahlung), nur wenn genutzt: eingeschränkter Schlüssel (rk_…) und Signaturgeheimnis (whsec_…)
+SCOUT_STRIPE_SCHLUESSEL=
+SCOUT_STRIPE_WEBHOOK=
