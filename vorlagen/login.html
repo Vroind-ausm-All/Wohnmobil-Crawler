@@ -27,7 +27,7 @@
     {% if passwort_vergessen %}<p><a href="/passwort">Passwort vergessen?</a></p>{% endif %}
   </form>
 </main>
-<script>
+<script nonce="{{ csp_nonce() }}">
 document.getElementById('f').onsubmit = function(e){
   e.preventDefault();
   var f = e.target, fehler = document.getElementById('fehler');

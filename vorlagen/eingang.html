@@ -7,7 +7,7 @@
 <link rel="icon" href="/static/icon-192.png">
 <title>Eingang – {{ firma }}</title>
 <link rel="stylesheet" href="/static/mobil.css">
-<style>
+<style nonce="{{ csp_nonce() }}">
 main{max-width:1000px;margin:0 auto;padding:16px}
 nav.oben{display:flex;gap:12px;justify-content:flex-end;font-size:14px;flex-wrap:wrap}
 .adresse{font-size:18px;word-break:break-all;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-family:monospace}
@@ -89,7 +89,7 @@ td.z{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
       <td class="z">{{ q.tage['30'].fehlgeschlagen }}</td><td>{{ zeit(q.letzte) }}</td><td>{{ q.hinweis or '' }}</td></tr>{% endfor %}
   </table></div>
 </main>
-<script>
+<script nonce="{{ csp_nonce() }}">
 (function(){
   var TOKEN = {{ token|tojson }};
   var meldung = document.getElementById('meldung');

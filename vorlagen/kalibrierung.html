@@ -7,7 +7,7 @@
 <link rel="icon" href="/static/icon-192.png">
 <title>Kalibrierung – {{ firma }}</title>
 <link rel="stylesheet" href="/static/mobil.css">
-<style>
+<style nonce="{{ csp_nonce() }}">
 main{max-width:1100px;margin:0 auto;padding:16px}
 nav.oben{display:flex;gap:12px;justify-content:flex-end;font-size:14px;flex-wrap:wrap}
 .tabelle{overflow-x:auto} table{border-collapse:collapse;width:100%;font-size:14px}
@@ -60,7 +60,7 @@ td.z,th.z{text-align:right;white-space:nowrap}
     <p><button class="knopf primaer" type="submit">Fall speichern</button> <span id="meldung" class="leise" role="status"></span></p>
   </form>
 </main>
-<script>
+<script nonce="{{ csp_nonce() }}">
 var TOKEN = {{ token | tojson }};
 (function(){
   var ZAHLEN = ['ez_jahr', 'km', 'angebotspreis', 'ankauf_preis', 'kosten', 'verkauf_preis'];

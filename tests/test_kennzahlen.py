@@ -95,7 +95,7 @@ def test_rechte_und_links():
         assert 'href="/kennzahlen' in (vorlagen / datei).read_text(encoding="utf-8"), datei
     assert 'href="/kennzahlen"' in (STATIC / "mobil.js").read_text(encoding="utf-8")
     assert int(re.search(r"wm-scout-(\d+)", (STATIC / "sw.js").read_text(encoding="utf-8")).group(1)) >= 23
-    css = (vorlagen / "kennzahlen.html").read_text(encoding="utf-8").split("<style>")[1].split("</style>")[0]
+    css = (vorlagen / "kennzahlen.html").read_text(encoding="utf-8").split("<style nonce=")[1].split("</style>")[0]
     assert "{#" not in css                                                                            # kein Jinja-Kommentar im CSS
 
 

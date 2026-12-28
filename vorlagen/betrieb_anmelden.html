@@ -7,7 +7,7 @@
 <link rel="icon" href="/static/icon-192.png">
 <title>Betreiber-Verwaltung – Anmelden</title>
 <link rel="stylesheet" href="/static/mobil.css">
-<style>main{max-width:380px;padding-top:40px} body{padding-bottom:16px}</style>
+<style nonce="{{ csp_nonce() }}">main{max-width:380px;padding-top:40px} body{padding-bottom:16px}</style>
 </head>
 <body>
 <main>
@@ -20,7 +20,7 @@
 </form>
 <p class="leise">Zugänge legen Sie auf dem Server an: <code>python scout.py betrieb zugang NAME</code></p>
 </main>
-<script>
+<script nonce="{{ csp_nonce() }}">
 (function(){
   var f = document.getElementById('f'), fehler = document.getElementById('fehler');
   f.onsubmit = function(e){

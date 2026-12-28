@@ -23,7 +23,7 @@
   </form>
   <p id="fehler" class="fehler" role="alert"></p>
 </main>
-<script>
+<script nonce="{{ csp_nonce() }}">
 // Der Einmal-Code steht nach dem „#“ im Link: Er wird nie als Adresse an den Server geschickt (nicht im Protokoll, nicht im Verlauf)
 var code = decodeURIComponent(location.hash.replace(/^#/, ''));
 history.replaceState(null, '', location.pathname);

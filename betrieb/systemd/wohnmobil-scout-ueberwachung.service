@@ -1,0 +1,22 @@
+# Überwachung mit Alarm per Mail (Phase 8d, ADR-082): Dienste, Sicherungen, Speicherplatz, Mailversand. Endet mit Fehler, wenn der Alarm nicht hinausging.
+# Ausgelöst von wohnmobil-scout-ueberwachung.timer – nur nach Freigabe durch den Betreiber einschalten.
+[Unit]
+Description=Wohnmobil-Scout Überwachung
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=scout
+Group=scout
+WorkingDirectory=/opt/wohnmobil-scout
+Environment=SCOUT_PROTOKOLL_NUR_KONSOLE=1
+EnvironmentFile=-/etc/wohnmobil-scout/umgebung
+ExecStart=/opt/wohnmobil-scout/.venv/bin/python scout.py ueberwachung --melden
+TimeoutStartSec=4min
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/wohnmobil-scout/daten /opt/wohnmobil-scout/mandanten /opt/wohnmobil-scout/ausgabe
+UMask=0077

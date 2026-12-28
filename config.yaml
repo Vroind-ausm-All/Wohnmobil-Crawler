@@ -381,6 +381,13 @@ betrieb:
   port: 8785                       # lauscht nur auf 127.0.0.1
   oeffentliche_url: ""             # optional, nur Tailscale: https://<rechner>.<tailnet>.ts.net:8443 (tailscale serve)
 
+# Überwachung mit Alarm (Phase 8d, docs/SERVERBETRIEB.md Abschnitt 9): Dienste, Sicherungen, Speicherplatz, Mailversand. Zustand ansehen:
+# python scout.py ueberwachung. Alarm per Mail erst mit email, konto_mails → aktiv: true und eingeschaltetem Timer.
+ueberwachung:
+  email: ""                        # Empfänger der Alarme (nur Betreiber), am besten bei einem anderen Mailanbieter als konto_mails
+  min_frei_gb: 2                   # Alarm bei weniger freiem Speicherplatz
+  sicherung_stunden: 30            # Alarm, wenn die letzte Sicherung älter ist (Sicherung läuft täglich)
+
 # Lebenszyklus der Kunden (P8c-02), Angaben in Tagen. Abgelaufenes erledigt die tägliche Wartung (python scout.py betrieb wartung); gelöscht wird
 # nie automatisch, sondern nur vom Betreiber mit Bestätigung. Mit den AGB abstimmen (docs/recht/).
 kunden:

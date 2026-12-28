@@ -20,7 +20,7 @@ from wmscout.bewertung.auswertung import bewerte_alle
 
 STATIC = BASIS / "wmscout" / "web" / "static"
 NODE = shutil.which("node")
-ELEMENTE = ('id="dub-knopf"', 'id="dubletten"', 'id="dubletten-box"', "data-dub-gruppe", '<script src="/static/dubletten.js">')
+ELEMENTE = ('id="dub-knopf"', 'id="dubletten"', 'id="dubletten-box"', "data-dub-gruppe", 'src="/static/dubletten.js">')
 
 
 def _lies(name: str) -> str:
@@ -153,6 +153,6 @@ def test_desktop_skriptsyntax(team_api, tmp_path):
         pytest.skip("node nicht installiert")
     html = anmelden(team_api, "Anna")("GET", "/")[1]
     datei = tmp_path / "seite.js"
-    datei.write_text(re.findall(r"<script>(.*?)</script>", html, re.S)[-1], encoding="utf-8")
+    datei.write_text(re.findall(r'<script nonce="[^"]*">(.*?)</script>', html, re.S)[-1], encoding="utf-8")
     r = subprocess.run([NODE, "--check", str(datei)], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr

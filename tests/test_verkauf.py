@@ -140,7 +140,7 @@ def _js_ok(html, tmp_path):
     if not node:
         pytest.skip("node nicht installiert")
     datei = tmp_path / "s.js"
-    datei.write_text(re.findall(r"<script>(.*?)</script>", html, re.S)[-1], encoding="utf-8")
+    datei.write_text(re.findall(r'<script nonce="[^"]*">(.*?)</script>', html, re.S)[-1], encoding="utf-8")
     r = subprocess.run([node, "--check", str(datei)], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr
 
@@ -149,7 +149,7 @@ def test_seiten_werden_ausgeliefert(server, tmp_path):
     c = lokal(server)
     for pfad in ("/verkaufen", "/anfragen"):
         s, html, _ = c("GET", pfad)
-        assert s == 200 and "<script>" in html
+        assert s == 200 and '<script nonce="' in html
         _js_ok(html, tmp_path)
 
 

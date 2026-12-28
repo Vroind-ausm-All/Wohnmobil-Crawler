@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Auskunft {{ a.titel }} – {{ firma.firma }}</title>
-<style>
+<style nonce="{{ csp_nonce() }}">
   body{font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;color:#111;background:#fff;margin:0}
   .seite{max-width:820px;margin:0 auto;padding:24px 20px 90px}
   h1{font-size:22px;margin:0} h2{font-size:15px;margin:22px 0 6px;padding-bottom:4px;border-bottom:2px solid #24524a;color:#24524a}
@@ -44,6 +44,6 @@
   </table>
 </div>
 <div class="leiste"><a href="{{ zurueck }}">Zurück</a><button type="button" id="drucken">Drucken / PDF</button></div>
-<script>document.getElementById('drucken').onclick = function(){ window.print(); };</script>
+<script nonce="{{ csp_nonce() }}">document.getElementById('drucken').onclick = function(){ window.print(); };</script>
 </body>
 </html>

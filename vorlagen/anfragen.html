@@ -7,7 +7,7 @@
 <link rel="icon" href="/static/icon-192.png">
 <title>Verkaufsanfragen – {{ firma }}</title>
 <link rel="stylesheet" href="/static/mobil.css">
-<style>
+<style nonce="{{ csp_nonce() }}">
 main{max-width:1100px;margin:0 auto;padding:16px}
 nav.oben{display:flex;gap:12px;justify-content:flex-end;font-size:14px}
 .spalten{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:16px;align-items:start}
@@ -33,9 +33,9 @@ nav.oben{display:flex;gap:12px;justify-content:flex-end;font-size:14px}
     <div id="detail"><p class="leise leer">Anfrage links auswählen.</p></div>
   </div>
 </main>
-<script src="/static/kalkulation.js"></script>
-<script src="/static/live.js"></script>
-<script>
+<script nonce="{{ csp_nonce() }}" src="/static/kalkulation.js"></script>
+<script nonce="{{ csp_nonce() }}" src="/static/live.js"></script>
+<script nonce="{{ csp_nonce() }}">
 var TOKEN = {{ token | tojson }}, STATUS = {{ status | tojson }}, KANAELE = {{ kanaele | tojson }}, INHABER = {{ 'true' if ich.rolle == 'inhaber' else 'false' }};
 (function(){
   var filter = '', aktiv = null;

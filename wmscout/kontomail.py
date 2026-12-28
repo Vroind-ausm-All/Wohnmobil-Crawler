@@ -247,6 +247,13 @@ class Warteschlange:
                         (status, jetzt, fehler, m["id"], IN_ARBEIT, m["versuche"]))
         return status
 
+    def haengend(self, vor: float) -> int:
+        """Vor diesem Zeitpunkt eingereiht und noch nicht erledigt – für die Überwachung."""
+        if not self.pfad.exists():
+            return 0
+        with self._db() as con:
+            return con.execute("SELECT COUNT(*) FROM konto_mails WHERE erledigt IS NULL AND erstellt<?", (vor,)).fetchone()[0]
+
     def uebersicht(self) -> dict:
         """Anzahlen je Status und die letzten Fehler – ohne Adressen und Inhalte."""
         if not self.pfad.exists():

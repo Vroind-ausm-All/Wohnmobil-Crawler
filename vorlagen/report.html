@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Wohnmobil-Scout</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%9A%90%3C/text%3E%3C/svg%3E">
-<style>
+<style nonce="{{ csp_nonce() }}">
 :root{
   --bg:#f6f5f1; --card:#fff; --ink:#1d1f1c; --mute:#6b6f68; --line:#e2e0d8; --feld:#faf9f6;
   --gruen:#1f7a4d; --gruen-bg:#e3f2e9; --gelb:#9a6b00; --gelb-bg:#fbf0d4; --rot:#a8322a; --rot-bg:#f8e1de;
@@ -179,6 +179,8 @@ textarea{width:100%;font:14px/1.55 system-ui,sans-serif;padding:10px;border-radi
 @media (max-width:760px){ .spalten{grid-template-columns:1fr} .spalten>div:last-child{order:-1} .brief{min-height:300px} }
 .hauptnav{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 20px}.hauptnav a[aria-current="page"]{outline:3px solid var(--gruen);outline-offset:2px}.hauptnav a{padding:10px 14px;background:var(--akzent);color:var(--akzent-ink);border-radius:8px;text-decoration:none}.sp-feld input,.sp-feld select{font:inherit;max-width:190px;padding:8px;border:1px solid var(--line);border-radius:6px;color:var(--ink);background:var(--card)}h1 small{font-size:14px;color:var(--mute)}section{scroll-margin-top:12px}#upload-vorschau{overflow:auto}#upload-ergebnis{white-space:pre-wrap;margin:12px 0}.csv-zuordnung{display:flex;flex-wrap:wrap;gap:8px}
 </style>
+<script nonce="{{ csp_nonce() }}">/* vor den Bildern: nicht ladbare Vorschaubilder entfernen */
+document.addEventListener('error', function(e){ if(e.target.hasAttribute && e.target.hasAttribute('data-bild')) e.target.remove(); }, true);</script>
 {% if app %}<link rel="stylesheet" href="/static/textimport.css"><link rel="stylesheet" href="/static/dubletten.css">{% endif %}
 </head>
 <body>
@@ -273,7 +275,7 @@ textarea{width:100%;font:14px/1.55 system-ui,sans-serif;padding:10px;border-radi
     <div id="tages-termine" class="meta"></div>
   </section>
   {% endif %}
-  <div class="banner" id="banner" hidden><span id="banner-text"></span><button class="btn" onclick="location.reload()">Liste aktualisieren</button></div>
+  <div class="banner" id="banner" hidden><span id="banner-text"></span><button class="btn" id="banner-neu">Liste aktualisieren</button></div>
 
   {% if text_darf %}
   <section class="kasten" id="textimport" aria-labelledby="textimport-titel" hidden>
@@ -394,7 +396,7 @@ textarea{width:100%;font:14px/1.55 system-ui,sans-serif;padding:10px;border-radi
       <div class="streif"></div>
       <div class="bild">
         <span>{{ b.art }}</span>
-        {% if a.bild %}<img src="{{ a.bild }}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">{% endif %}
+        {% if a.bild %}<img src="{{ a.bild }}" alt="" loading="lazy" referrerpolicy="no-referrer" data-bild>{% endif %}
         <div class="tags">
           <span class="tag {{ b.ampel }}">{{ AMPEL[b.ampel] }}</span>
           {% if a.anbieter %}<span class="tag anb {{ a.anbieter.typ }}">{{ a.anbieter.text }}</span>{% endif %}
@@ -627,8 +629,8 @@ textarea{width:100%;font:14px/1.55 system-ui,sans-serif;padding:10px;border-radi
 
 <div id="toast" role="status" aria-live="polite"><span id="toast-text"></span><button id="toast-zurueck" hidden>Rückgängig</button></div>
 
-{% if text_darf %}<script src="/static/textimport.js"></script><script src="/static/dubletten.js"></script>{% endif %}
-<script>
+{% if text_darf %}<script nonce="{{ csp_nonce() }}" src="/static/textimport.js"></script><script nonce="{{ csp_nonce() }}" src="/static/dubletten.js"></script>{% endif %}
+<script nonce="{{ csp_nonce() }}">
 var SCOUT = {{ app | tojson }};
 var TEAM = {{ team | tojson }};
 var STATUS = {{ status_liste | tojson }};
@@ -636,6 +638,7 @@ var SIGNATUR = {{ signatur | tojson }};
 var P25A = {{ 'true' if differenzbesteuerung else 'false' }};
 (function(){
   var APP = SCOUT && SCOUT.token ? SCOUT : null;
+  document.getElementById('banner-neu').onclick = function(){ location.reload(); };
   var TEAM_AN = !!(APP && TEAM && TEAM.aktiv);        // Team-Elemente nur mit Server UND angelegten Nutzern
   var liste = document.getElementById('liste'), dlg = document.getElementById('dlg'), ablage = document.getElementById('ablage');
   var karten = [].slice.call(liste.querySelectorAll('.karte')), filter = 'anschreiben';
@@ -1110,7 +1113,7 @@ var P25A = {{ 'true' if differenzbesteuerung else 'false' }};
     document.addEventListener('visibilitychange', function(){ if(!document.hidden) ladeTeam(); });
     setInterval(function(){ if(!document.hidden && !(window.Live && Live.verbunden())) ladeTeam(); }, 60000);
     // Live (G1): nur mit Server – die Datei-Fassung des Berichts lädt kein Skript nach
-    var live = document.createElement('script'); live.src = '/static/live.js';
+    var live = document.createElement('script'); live.nonce = {{ csp_nonce()|tojson }}; live.src = '/static/live.js';
     live.onload = function(){ Live.an(['team'], ladeTeam); }; document.head.appendChild(live);
   }
   function teamKlick(id, art){ ({uebernehmen:uebernehmen, abgeben:abgeben, erzwingen:erzwingen})[art](id); }
@@ -1392,6 +1395,6 @@ var P25A = {{ 'true' if differenzbesteuerung else 'false' }};
   }
 })();
 </script>
-{% if app %}<script src="/static/suchprofile.js"></script><script src="/static/haendler.js"></script><script src="/static/dateiimport.js"></script><script src="/static/angaben.js"></script>{% endif %}
+{% if app %}<script nonce="{{ csp_nonce() }}" src="/static/suchprofile.js"></script><script nonce="{{ csp_nonce() }}" src="/static/haendler.js"></script><script nonce="{{ csp_nonce() }}" src="/static/dateiimport.js"></script><script nonce="{{ csp_nonce() }}" src="/static/angaben.js"></script>{% endif %}
 </body>
 </html>

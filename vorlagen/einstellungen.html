@@ -7,7 +7,7 @@
 <link rel="icon" href="/static/icon-192.png">
 <title>Einstellungen – {{ firma }}</title>
 <link rel="stylesheet" href="/static/mobil.css">
-<style>
+<style nonce="{{ csp_nonce() }}">
 main{max-width:900px;margin:0 auto;padding:16px 16px 96px}
 nav.oben{display:flex;gap:12px;justify-content:flex-end;font-size:14px;flex-wrap:wrap}
 .feld{padding:12px 0;border-bottom:1px solid var(--line)} .feld:last-child{border-bottom:0}
@@ -72,7 +72,7 @@ nav.oben{display:flex;gap:12px;justify-content:flex-end;font-size:14px;flex-wrap
   <div class="leiste"><p id="meldung" class="fehler" role="alert"></p><button class="knopf primaer" type="submit" disabled>Änderungen speichern</button></div>
   </form>
 </main>
-<script>
+<script nonce="{{ csp_nonce() }}">
 (function(){
   var TOKEN = {{ token|tojson }}, form = document.getElementById('formular'), knopf = form.querySelector('[type=submit]'), meldung = document.getElementById('meldung');
   var felder = [].slice.call(document.querySelectorAll('[data-feld]')), fertig = false;

@@ -7,7 +7,7 @@
 <link rel="icon" href="/static/icon-192.png">
 <title>Neue Vertragstexte – {{ firma }}</title>
 <link rel="stylesheet" href="/static/mobil.css">
-<style>
+<style nonce="{{ csp_nonce() }}">
 main{max-width:760px;margin:0 auto;padding:16px 16px 48px}
 .text{max-height:45vh;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:4px 14px;margin:8px 0;overflow-wrap:anywhere}
 .text h3{font-size:16px} .text p{white-space:pre-line}
@@ -32,7 +32,7 @@ label.ja{display:flex;gap:10px;align-items:flex-start} label.ja input{width:22px
   </form>
   <p class="leise">Möchten Sie nicht zustimmen? Unter <a href="/konto">Vertrag und Daten</a> können Sie kündigen und alle Daten exportieren. Ihre Mitarbeiter arbeiten in der Zwischenzeit normal weiter.</p>
 </main>
-<script>
+<script nonce="{{ csp_nonce() }}">
 document.getElementById('f').onsubmit = function(e){
   e.preventDefault();
   var fassungen = {}, knopf = this.querySelector('button'), meldung = document.getElementById('meldung');

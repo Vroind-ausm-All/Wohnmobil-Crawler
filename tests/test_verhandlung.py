@@ -216,7 +216,7 @@ def test_desktop_dashboard_karte_detail(cfg, drei):
     statisch = render_html(cfg, zeilen, BASIS)[0]
     assert 'id="ankauf-arbeit"' in statisch and "<div class=\"kasten\" data-verhandlung>" not in statisch   # Eintragen nur in der App
     assert "Rückruf Montag" not in statisch and "Letzte Antwort" not in statisch       # Bericht auf der Platte ohne Eintragstexte (B8)
-    assert "{#" not in (BASIS / "vorlagen" / "report.html").read_text(encoding="utf-8").split("<style>")[1].split("</style>")[0]   # kein Jinja-Kommentar im CSS
+    assert "{#" not in (BASIS / "vorlagen" / "report.html").read_text(encoding="utf-8").split("<style nonce=")[1].split("</style>")[0]  # kein Jinja im CSS
 
 
 def test_desktop_ohne_kontakte_kein_bereich(cfg, db):

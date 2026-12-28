@@ -175,7 +175,7 @@ def test_team_sieht_vorschau_ohne_interesse_und_standorte_nur_inhaber(portal, tm
         for pfad, wer in (("/haendler", portal["hugo"]), ("/standorte", anna)):
             html = wer("GET", pfad)[1]
             datei = tmp_path / "s.js"
-            datei.write_text(re.findall(r"<script>(.*?)</script>", html, re.S)[-1], encoding="utf-8")
+            datei.write_text(re.findall(r'<script nonce="[^"]*">(.*?)</script>', html, re.S)[-1], encoding="utf-8")
             assert subprocess.run([node, "--check", str(datei)], capture_output=True, timeout=60).returncode == 0, pfad
 
 

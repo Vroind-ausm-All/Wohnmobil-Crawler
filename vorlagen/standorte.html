@@ -7,7 +7,7 @@
 <link rel="icon" href="/static/icon-192.png">
 <title>Standorte – {{ firma }}</title>
 <link rel="stylesheet" href="/static/mobil.css">
-<style>main{max-width:800px;margin:0 auto;padding:16px} nav.oben{display:flex;gap:12px;justify-content:flex-end;font-size:14px}</style>
+<style nonce="{{ csp_nonce() }}">main{max-width:800px;margin:0 auto;padding:16px} nav.oben{display:flex;gap:12px;justify-content:flex-end;font-size:14px}</style>
 </head>
 <body>
 <main>
@@ -23,7 +23,7 @@
   </form>
   <div id="liste"><p class="leise">Lade …</p></div>
 </main>
-<script>
+<script nonce="{{ csp_nonce() }}">
 var TOKEN = {{ token | tojson }}, STATUS = {{ standort_status | tojson }};
 (function(){
   function esc(s){ return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }

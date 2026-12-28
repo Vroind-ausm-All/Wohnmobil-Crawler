@@ -38,7 +38,7 @@ def test_desktop_app_hat_formular_und_knopf(server):
     assert status == 200
     assert 'id="textimport-knopf"' in html and "Inserat einlesen (Link + Text)" in html
     assert 'id="textimport"' in html and 'id="textimport-box"' in html
-    assert '<script src="/static/textimport.js">' in html and 'href="/static/textimport.css"' in html
+    assert 'src="/static/textimport.js">' in html and 'href="/static/textimport.css"' in html
     assert "/api/import" in html and "Gespeicherte Seiten einlesen" in html          # der bisherige Import bleibt
 
 
@@ -113,6 +113,6 @@ def test_desktop_skript_syntax(server, tmp_path):
         pytest.skip("node nicht installiert")
     html = lokal(server)("GET", "/")[1]
     datei = tmp_path / "seite.js"
-    datei.write_text(re.findall(r"<script>(.*?)</script>", html, re.S)[-1], encoding="utf-8")
+    datei.write_text(re.findall(r'<script nonce="[^"]*">(.*?)</script>', html, re.S)[-1], encoding="utf-8")
     r = subprocess.run([NODE, "--check", str(datei)], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr

@@ -7,7 +7,7 @@
 <link rel="icon" href="/static/icon-192.png">
 <title>Einrichtung – {{ firma }}</title>
 <link rel="stylesheet" href="/static/mobil.css">
-<style>
+<style nonce="{{ csp_nonce() }}">
 main{max-width:640px;margin:0 auto;padding:16px}
 .schritte{display:flex;gap:8px;list-style:none;padding:0;margin:12px 0 20px} .schritte li{flex:1}
 .schritte a{display:block;padding:8px 2px;border-top:4px solid var(--line);color:var(--mute);text-decoration:none;font-size:14px}
@@ -81,7 +81,7 @@ main{max-width:640px;margin:0 auto;padding:16px}
   {% if schritt in (1, 2) %}<button class="spaeter" type="button" data-weiter>Schritt überspringen</button> · {% endif %}
   <button class="spaeter" type="button" id="spaeter">Später fortsetzen</button>
 </main>
-<script>
+<script nonce="{{ csp_nonce() }}">
 (function(){
   var TOKEN = {{ token|tojson }}, SCHRITT = {{ schritt }}, meldung = document.getElementById('meldung');
   function api(url, d){
