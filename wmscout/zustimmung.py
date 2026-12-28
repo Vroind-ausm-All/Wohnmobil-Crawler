@@ -11,7 +11,7 @@ from collections.abc import Callable
 from datetime import date
 
 from .mandanten import MandantenFehler
-from .plattform import BEDIENT, Plattform, StatusKonflikt
+from .plattform import SCHREIBBAR, Plattform, StatusKonflikt
 from .registrierung import TEXTE, RegistrierungsFehler, einstellungen, lade_texte
 
 log = logging.getLogger("scout")
@@ -34,7 +34,7 @@ def geltende_texte(plattform: Plattform) -> dict[str, dict]:
 
 def offene(texte: dict[str, dict], kunde: dict | None, zustimmungen: list[dict]) -> list[str]:
     """Texte, deren geltender Fassung ein laufender Kunde noch nicht zugestimmt hat."""
-    if not kunde or kunde["status"] not in BEDIENT or kunde["ende_am"]:
+    if not kunde or kunde["status"] not in SCHREIBBAR or kunde["ende_am"]:
         return []
     zuletzt = {z["dokument"]: z["version"] for z in zustimmungen}
     return [art for art, t in texte.items() if art in zuletzt and zuletzt[art] != t["fassung"]]
@@ -48,7 +48,7 @@ class Zustimmung:
         self.texte = geltende_texte(plattform)
 
     def stand(self) -> dict | None:
-        """{texte, pflicht, ab} oder None, wenn nichts offen ist (auch bei gestörtem Kundenverzeichnis)."""
+        """{texte, pflicht} oder None, wenn nichts offen ist (auch bei gestörtem Kundenverzeichnis)."""
         if not self.texte:
             return None
         try:
@@ -58,8 +58,9 @@ class Zustimmung:
             return None
         if not arten:
             return None
-        ab = min(self.texte[a]["ab"] or "" for a in arten)
-        return {"texte": [{"art": a, **self.texte[a]} for a in arten], "ab": ab or None, "pflicht": ab <= self.heute().isoformat()}
+        heute = self.heute().isoformat()
+        faellig = [a for a in arten if (self.texte[a]["ab"] or "") <= heute]     # fällige zuerst allein: ein späterer Text wird nicht mit erzwungen
+        return {"texte": [{"art": a, **self.texte[a]} for a in faellig or arten], "pflicht": bool(faellig)}
 
     def nachweise(self) -> list[dict]:
         try:

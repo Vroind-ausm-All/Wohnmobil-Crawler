@@ -19,11 +19,11 @@ label.ja{display:flex;gap:10px;align-items:flex-start} label.ja input{width:22px
 <main>
   <h1>Neue Vertragstexte</h1>
   {% macro tag(t) %}{{ t[8:10] }}.{{ t[5:7] }}.{{ t[:4] }}{% endmacro %}
-  <p>Wir haben unsere Vertragstexte geändert.{% if z.ab %} Die neue Fassung gilt ab {{ tag(z.ab) }}.{% endif %} Bitte lesen Sie die Texte und stimmen Sie zu.</p>
+  <p>Wir haben unsere Vertragstexte geändert. Bitte lesen Sie die Texte und stimmen Sie zu.</p>
   <form id="f">
   {% for t in texte %}
   <h2>{{ t.titel }}</h2>
-  <p class="leise">Version {{ t.version }}</p>
+  <p class="leise">Version {{ t.version }}{% if t.ab %}, gilt ab {{ tag(t.ab) }}{% endif %}</p>
   <div class="text" tabindex="0" role="region" aria-label="{{ t.titel }}">{% for art, inhalt in t.absaetze %}{% if art == "h" %}<h3>{{ inhalt }}</h3>{% else %}<p>{{ inhalt }}</p>{% endif %}{% endfor %}</div>
   <label class="ja"><input type="checkbox" required data-art="{{ t.art }}" data-fassung="{{ t.fassung }}"> <span>{{ {"agb": "Ich stimme den Allgemeinen Geschäftsbedingungen", "av": "Ich stimme dem Vertrag über die Auftragsverarbeitung"}[t.art] }} in Version {{ t.version }} zu.</span></label>
   {% endfor %}

@@ -622,7 +622,7 @@ class Anfrage:
             return self.html(k.env.get_template("einladung.html").render(firma=k.cfg["anschreiben"]["firma"]))
         if p == "/passwort":                               # P8b-04: ohne Token Link anfordern, mit Token (#-Teil) neues Passwort setzen
             return self.html(k.env.get_template("passwort.html").render(firma=k.cfg["anschreiben"]["firma"]))
-        if p in _VOR_ZUSTIMMUNG and (z := self.offene_zustimmung()) and z["pflicht"]:
+        if p in _VOR_ZUSTIMMUNG and self.seite_geoeffnet() and (z := self.offene_zustimmung()) and z["pflicht"]:
             return self.weiterleiten("/zustimmung?weiter=" + quote(self.h.path))
         if p == "/zustimmung":                             # P8c-05: neue Fassung von AGB oder AV-Vertrag
             self.nur_inhaber()
@@ -1191,6 +1191,8 @@ class Anfrage:
                 raise Antwort(401, "Bitte den Code aus der Authenticator-App eingeben", grund="zwei_faktor")
             self._code_pruefen(nid, name, code, 401)
         with k.sperre:
+            if not zweiter and k.zwei_faktor.aktiv(nid):                   # gerade eben eingeschaltet
+                raise Antwort(401, "Bitte den Code aus der Authenticator-App eingeben", grund="zwei_faktor")
             token = k.team.sitzung_anlegen(nid, gespeichert)
             z = self._zustimmung_nach_login(token)
         if not token:                                                      # Passwort inzwischen geändert oder Zugang gesperrt
@@ -1240,7 +1242,10 @@ class Anfrage:
         code = str(daten.get("code") or "")[:40]
         if aktion == "aktivieren":
             with k.sperre:
+                if warten := k.code_bremse.wartezeit("*", str(nid)):
+                    raise Antwort(429, f"Zu viele falsche Codes – bitte in {max(1, warten // 60)} Minute(n) erneut versuchen", {"warten_sek": warten})
                 codes = k.zwei_faktor.aktiviere(nid, code, hashlib.sha256((self.sitzung or "").encode()).hexdigest())
+                (k.code_bremse.erfolg if codes else k.code_bremse.fehlschlag)("*", str(nid))
             if not codes:
                 raise Antwort(400, "Der Code stimmt nicht. Bitte den aktuellen Code der App eingeben und die Uhrzeit des Handys prüfen.")
             log.info("Zwei-Faktor-Anmeldung eingeschaltet: %s", name[:40])

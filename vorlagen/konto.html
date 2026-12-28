@@ -36,7 +36,7 @@ nav.oben{display:flex;gap:12px;justify-content:flex-end;font-size:14px;flex-wrap
   </div>
   {% if zustimmung or nachweise %}<h2>AGB und AV-Vertrag</h2>
   <div class="karte" id="zustimmungen">
-    {% if zustimmung %}<p><b>Es gibt neue Fassungen.</b>{% if zustimmung.ab %} Sie gelten ab {{ tag(zustimmung.ab) }}.{% endif %} <a href="/zustimmung?weiter=%2Fkonto">Ansehen und zustimmen</a></p>
+    {% if zustimmung %}<p><b>Es gibt neue Fassungen.</b> <a href="/zustimmung?weiter=%2Fkonto">Ansehen und zustimmen</a></p>
     <p class="leise">Möchten Sie nicht zustimmen, können Sie den Vertrag oben kündigen und Ihre Daten exportieren.</p>{% endif %}
     {% for n in nachweise %}<p>{{ n.titel }}, Version {{ n.version }}: zugestimmt am {{ tag(n.zeit) }} von {{ n.nutzer }}</p>{% endfor %}
   </div>{% endif %}

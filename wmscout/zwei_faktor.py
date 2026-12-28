@@ -82,7 +82,8 @@ class ZweiFaktor:
             z = self._zeile(nutzer_id)
             if not z or z["aktiv_seit"]:
                 return None
-            s = passender_schritt(z["geheimnis"], re.sub(r"\s", "", code), self.uhr())
+            code = re.sub(r"\s", "", code)
+            s = passender_schritt(z["geheimnis"], code, self.uhr()) if re.fullmatch(r"[0-9]{6}", code) else None
             if s is None:
                 return None
             self.con.execute("UPDATE zwei_faktor SET aktiv_seit=?, letzter_schritt=? WHERE nutzer_id=?",
@@ -111,6 +112,8 @@ class ZweiFaktor:
                 s = passender_schritt(z["geheimnis"], code, self.uhr())
                 return s is not None and self.con.execute("UPDATE zwei_faktor SET letzter_schritt=? WHERE nutzer_id=? AND letzter_schritt<?",
                                                           (s, nutzer_id, s)).rowcount > 0
+            if not re.fullmatch(r"[a-z2-7]{16}", code):
+                return False
             return self.con.execute("DELETE FROM zwei_faktor_codes WHERE nutzer_id=? AND code_hash=?", (nutzer_id, _hash(code))).rowcount > 0
 
     def ausschalten(self, nutzer_id: int, sitzungen_beenden: bool = False) -> bool:

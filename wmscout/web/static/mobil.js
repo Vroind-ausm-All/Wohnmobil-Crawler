@@ -75,13 +75,7 @@
       });
     });
   }
-  function ladeIch() {
-    return api("/api/ich").then(function (d) {
-      S.ich = d; S.csrf = d.csrf;
-      if (d.zustimmung && navigator.onLine) location.href = "/zustimmung?weiter=%2Fm";      // P8c-05: die App kann aus dem Speicher gestartet sein
-      return d;
-    });
-  }
+  function ladeIch() { return api("/api/ich").then(function (d) { S.ich = d; S.csrf = d.csrf; return d; }); }
   function katalog() { return S.katalog ? Promise.resolve(S.katalog) : api("/api/katalog").then(function (k) { S.katalog = k; return k; }); }
   function nutzerListe() { return S.nutzer ? Promise.resolve(S.nutzer) : api("/api/nutzer").then(function (n) { S.nutzer = n; return n; }); }
 
@@ -924,7 +918,10 @@
   document.addEventListener("visibilitychange", function () { if (document.hidden && B) speichern(); });
 
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(function () {});
-  ladeIch().then(function () { route(); syncAnzeige(); synchronisiere(); }, function (e) {
+  ladeIch().then(function () {
+    // P8c-05: nur beim Start (die App kann aus dem Speicher kommen), nie mitten in einer Eingabe
+    if (S.ich.zustimmung && navigator.onLine) { location.href = "/zustimmung?weiter=%2Fm"; return; }
+    route(); syncAnzeige(); synchronisiere(); }, function (e) {
     inhalt.innerHTML = '<p class="hinweis warn">' + esc(e.message) + "</p>";
   });
 })();

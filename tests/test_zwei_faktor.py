@@ -131,13 +131,50 @@ def test_passwortschritt_hebt_fehlversuche_nicht_auf(app, k):
     assert login(app)[0] == 429
 
 
-def test_einladung_und_neues_passwort_umgehen_den_zweiten_faktor_nicht(app, k):
+def test_einladung_umgeht_den_zweiten_faktor_nicht(app, k):
     _, g, _ = einschalten(app, k)
     _, token, _ = k.team.einladen(ANNA, "inhaber", erneut=True)
     s, d, kopf = client(app)("POST", "/api/einladung", {"token": token, "passwort": "neu-sicher-99"})
     assert s == 200 and d["anmelden"] is True and not kopf.getheader("Set-Cookie")
     assert login(app, passwort="neu-sicher-99")[1]["grund"] == "zwei_faktor"
     assert login(app, passwort="neu-sicher-99", code=code(k, g))[0] == 200
+
+
+def test_passwort_link_umgeht_den_zweiten_faktor_nicht(app, k):
+    _, g, _ = einschalten(app, k)
+    k.team.email_setzen(1, "anna@example.de")
+    token = k.team.passwort_link("anna@example.de")["token"]
+    s, _, kopf = client(app)("POST", "/api/passwort/neu", {"token": token, "passwort": "neu-sicher-99"})
+    assert s == 200 and not kopf.getheader("Set-Cookie") and login(app, passwort="neu-sicher-99")[1]["grund"] == "zwei_faktor"
+    assert login(app, passwort="neu-sicher-99", code=code(k, g))[0] == 200
+
+
+def test_anmeldung_waehrend_des_einschaltens(app, k, monkeypatch):
+    """QA M3: Zwischen Prüfung und Sitzung wird der zweite Faktor eingeschaltet."""
+    einschalten(app, k)
+    echt, antworten = k.zwei_faktor.aktiv, iter([False])
+    monkeypatch.setattr(k.zwei_faktor, "aktiv", lambda nid: next(antworten, echt(nid)))
+    s, d, kopf = login(app)
+    assert (s, d["grund"]) == (401, "zwei_faktor") and not kopf.getheader("Set-Cookie")
+
+
+@pytest.mark.parametrize("unsinn", ["\uff11\uff12\uff13\uff14\uff15\uff16", "\ud800", "ä" * 16, "-", "12345"])
+def test_unerwartete_zeichen_sind_ein_falscher_code(app, k, unsinn):
+    """QA N2"""
+    c = client(app).anmelden(ANNA)
+    c("POST", "/api/zwei-faktor/start", {"passwort": PW})
+    assert c("POST", "/api/zwei-faktor/aktivieren", {"code": unsinn})[0] == 400
+    k.zwei_faktor.ausschalten(1)
+    einschalten(app, k)
+    assert login(app, code=unsinn)[0] == 401
+
+
+def test_einschalten_ist_gebremst(app, k):
+    """QA N1"""
+    c = client(app).anmelden(ANNA)
+    g = c("POST", "/api/zwei-faktor/start", {"passwort": PW})[1]["geheimnis"]
+    assert [c("POST", "/api/zwei-faktor/aktivieren", {"code": "abc"})[0] for _ in range(11)] == [400] * 10 + [429]
+    assert c("POST", "/api/zwei-faktor/aktivieren", {"code": code(k, g)})[0] == 429
 
 
 def test_einrichten_nur_mit_passwort_und_richtigem_code(app, k):

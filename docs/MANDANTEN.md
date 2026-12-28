@@ -129,6 +129,12 @@ Anschreiben und abgelegten Mails. Nicht enthalten sind Passwörter, Sitzungen un
 * Bricht das Löschen ab (z. B. geöffnete Dateien unter Windows), ist der Kunde schon nicht mehr erreichbar. App neu starten und wiederholen.
   **App und Portal danach immer neu starten:** Bis dahin halten sie die gelöschte Datenbank offen.
 
+## Neue Fassung von AGB oder AV-Vertrag (P8c-05)
+
+Ändert der Betreiber einen der Texte, sieht der Inhaber nach der Anmeldung die neue Fassung und stimmt zu. Bis zum Datum `ab` kann er verschieben,
+danach führt jede Hauptseite dorthin. „Vertrag & Daten“, Kündigung und Export bleiben offen, Mitarbeiter arbeiten normal weiter. Alle früheren
+Zustimmungen stehen mit Fassung, Name und Zeit in `plattform.sqlite`. Von Hand angelegte Kunden ohne Online-Zustimmung werden nicht gefragt.
+
 ## Tarife und Kontingente (P8c-01)
 
 `config.yaml → tarife` enthält **Platzhalter**, bis Namen und Mengen feststehen (F19). Gezählt werden aktive Zugänge ohne Händler, Standorte,

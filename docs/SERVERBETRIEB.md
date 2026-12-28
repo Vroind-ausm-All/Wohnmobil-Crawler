@@ -229,6 +229,11 @@ Freischaltung einer Registrierung übernommen, sonst trägt sie der Inhaber unte
 wie bisher eine neue Einladung oder `scout.py nutzer passwort NAME`. Hinter einem Reverse-Proxy `app → vertrauter_proxy: true` setzen: Sonst
 zählen alle Besucher als ein Absender, und 20 Anfragen sperren die Funktion für alle bis zu 24 Stunden.
 
+**Zwei-Faktor-Anmeldung:** Inhaber schalten sie unter „Einstellungen → Zwei-Faktor-Anmeldung“ selbst ein. Die Uhr des Servers muss stimmen
+(Abweichung höchstens 30 Sekunden, NTP). Sind Handy und Notfallcodes verloren, hilft nur `scout.py --mandant KENNUNG nutzer zwei-faktor-aus NAME`:
+**vorher auf einem bekannten Weg prüfen, wer fragt** (Rückruf unter der hinterlegten Nummer). Ein neues Passwort oder eine Einladung schaltet
+sie nicht aus. Beim Update kommt das Paket `segno` hinzu: `requirements.txt` neu installieren, bevor die App startet.
+
 `daten/konto-mails.sqlite` enthält bis zum Versand Einmal-Links und gehört nicht in Sicherungen.
 
 ## 13. Mehrere Mandanten auf dem Server
@@ -286,9 +291,11 @@ sudo -u scout .venv/bin/python scout.py registrierung ablehnen 7 --bestaetigt   
 Der Kunde bekommt die Adresse per Mail und meldet sich mit seinem Namen und dem gewählten Passwort an. Bricht die Freischaltung ab, denselben
 Befehl wiederholen; bis sie vollständig ist, wird der Mandant nicht bedient. Bei `freigabe_noetig: false` entfällt der Schritt.
 
-**Texte ändern:** neue Datei, `version` erhöhen, Dienst neu starten. Gespeichert wird je Kunde die Version mit einem Prüfwert des Inhalts –
-**jede verwendete Fassung aufbewahren**, sonst lässt sich nicht belegen, wozu zugestimmt wurde. Eine erneute Zustimmung bestehender Kunden gibt
-es noch nicht (P8c-05).
+**Texte ändern:** neue Datei, `version` erhöhen, Registrierungsdienst **und App** neu starten. Gespeichert wird je Kunde die Version mit einem Prüfwert des Inhalts –
+**jede verwendete Fassung aufbewahren**, sonst lässt sich nicht belegen, wozu zugestimmt wurde. Kunden, die online zugestimmt haben, werden
+nach der Anmeldung um Zustimmung zur neuen Fassung von AGB und AV-Vertrag gebeten (P8c-05). Mit `ab: 2027-03-01` am Text können sie bis zu
+diesem Tag verschieben, ohne `ab` nicht; schon eine kleine Korrektur am Text zählt als neue Fassung. Die Mitteilung in Textform (AGB-Entwurf
+§ 11) verschickt der Betreiber selbst. `/betrieb` zeigt, bei wem die Zustimmung offen ist.
 
 ## 15. Betreiber-Verwaltung (P8b-07)
 
