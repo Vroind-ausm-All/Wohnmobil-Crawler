@@ -22,7 +22,7 @@ from .eingang import import_ordner
 from .tarife import ordner_groesse
 
 # Nur technische Geheimnisse ohne eigenen Informationswert; jede andere Tabelle und Spalte ist im Export (Test)
-OHNE_TABELLEN = {"sitzungen", "einladungen", "passwort_links"}
+OHNE_TABELLEN = {"sitzungen", "einladungen", "passwort_links", "zwei_faktor", "zwei_faktor_codes"}
 OHNE_SPALTEN = {"nutzer": {"passwort_hash"}, "plattform_zugaenge": {"geheimnis_variable"}}
 GEPACKT = {".jpg", ".jpeg", ".png", ".webp", ".pdf", ".zip", ".gz"}     # schon komprimiert: nur ablegen
 RESERVE = 200 * 1_048_576                                              # so viel Platz bleibt auf dem Server mindestens frei

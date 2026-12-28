@@ -13,7 +13,7 @@ from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import mandanten, tarife
+from . import mandanten, tarife, zustimmung
 from .lebenszyklus import Lebenszyklus
 from .nutzung import nutzung
 from .plattform import GELOESCHT, Plattform
@@ -116,13 +116,18 @@ def kennzahlen(cfg: dict, basis: Path, kennung: str, monat: str | None = None) -
             "letzte_anmeldung": zuletzt and zuletzt[:10], "zaehler": {z: zaehler[z] for z in ZAEHLER}}
 
 
+TITEL = {"agb": "AGB", "av": "AV-Vertrag"}
+
+
 def uebersicht(leben: Lebenszyklus) -> list[dict]:
     """Alle Kunden mit Zahlen, Vertragsstand und dem, was ansteht (P8c-01/02); gelöschte ohne Zahlen am Ende."""
     p, erg = leben.plattform, []
-    hosts = p.hostnamen()
+    hosts, texte = p.hostnamen(), zustimmung.geltende_texte(p)
     for k in p.kunden().values():
         loeschen, wechsel = leben.loeschung_faellig(k), leben.faelliger_wechsel(k)
         z = {"loeschen": loeschen, "wechsel": wechsel and wechsel[0], "hosts": hosts.get(k["kennung"], []), "voll": []}
+        if texte:
+            z["zustimmung_offen"] = [f"{TITEL[a]} {texte[a]['version']}" for a in zustimmung.offene(texte, k, p.zustimmungen(k["kennung"]))]
         if k["status"] != GELOESCHT:
             z |= kennzahlen(p.cfg, p.basis, k["kennung"])
             if z["mengen"]:

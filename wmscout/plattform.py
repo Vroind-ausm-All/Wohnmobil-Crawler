@@ -344,6 +344,14 @@ class Plattform:
             con.execute("INSERT INTO zustimmungen (kennung, dokument, version, nutzer, zeit) VALUES (?,?,?,?,?)",
                         (kennung, dokument, version, nutzer, _jetzt()))
 
+    def zustimmen(self, kennung: str, fassungen: dict[str, str], nutzer: str) -> None:
+        """Mehrere Zustimmungen des Kunden mit Protokolleintrag, zusammen oder gar nicht (P8c-05)."""
+        with self.db(schreiben=True) as con:
+            z = _jetzt()
+            con.executemany("INSERT INTO zustimmungen (kennung, dokument, version, nutzer, zeit) VALUES (?,?,?,?,?)",
+                            [(kennung, dok, fassung, nutzer, z) for dok, fassung in fassungen.items()])
+            self.protokolliere(con, "Kunde", "zustimmung", kennung)
+
     def zustimmungen(self, kennung: str) -> list[dict]:
         with self.db() as con:
             return [dict(r) for r in con.execute("SELECT dokument, version, nutzer, zeit FROM zustimmungen WHERE kennung=? ORDER BY id", (kennung,))]

@@ -9,7 +9,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import re
 import secrets
 import time
 from datetime import datetime
@@ -21,6 +20,7 @@ from jinja2 import Environment, FileSystemLoader
 
 from .. import kontomail
 from .. import registrierung as reg
+from ..registrierung import absaetze
 from ..mandanten import MandantenFehler
 from .api import STATIC, Antwort
 from .portal import STATISCH, Bremse, PortalAnfrage, Signierer
@@ -31,16 +31,6 @@ MAX_JSON = 5_000
 TEXTWEGE = {"/agb": "agb", "/av-vertrag": "av", "/datenschutz": "datenschutz"}
 NEUTRAL = ("Bitte prüfen Sie Ihr Postfach: Wir haben Ihnen eine E-Mail mit dem nächsten Schritt geschickt. Sie kann ein paar Minuten brauchen. "
            "Keine E-Mail bekommen? Unsere Kontaktdaten stehen im Impressum.")
-
-
-def absaetze(text: str) -> list[tuple[str, str]]:
-    """Rechtstext für die Anzeige: Überschriften (#) und Absätze; der Wortlaut bleibt vollständig, nur ** und # entfallen."""
-    erg = []
-    for block in re.split(r"\n\s*\n", text.replace("\r\n", "\n").strip()):
-        for i, teil in enumerate(re.split(r"(?m)^(#{1,4} .*)$", block)):
-            if teil.strip():
-                erg.append(("h" if i % 2 else "p", teil.strip().lstrip("#").strip().replace("**", "") if i % 2 else teil.strip("\n").replace("**", "")))
-    return erg
 
 
 class PlattformKontext:

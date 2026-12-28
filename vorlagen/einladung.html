@@ -42,7 +42,7 @@ f.onsubmit = function(e){
   e.preventDefault();
   fehler.textContent = '';
   if(f.passwort.value !== f.wiederholt.value){ fehler.textContent = 'Die Passwörter stimmen nicht überein.'; return; }
-  senden('/api/einladung', {token: code, passwort: f.passwort.value}).then(function(){ location.href = '/'; },
+  senden('/api/einladung', {token: code, passwort: f.passwort.value}).then(function(d){ location.href = d.anmelden ? '/login' : '/'; },
     function(err){ fehler.textContent = err.message; });
 };
 </script>

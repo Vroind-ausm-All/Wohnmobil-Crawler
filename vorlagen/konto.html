@@ -17,7 +17,7 @@ nav.oben{display:flex;gap:12px;justify-content:flex-end;font-size:14px;flex-wrap
 </head>
 <body>
 <main>
-  <nav class="oben"><a href="/">Ankaufsliste</a><a href="/einstellungen">Einstellungen</a><a href="/zugaenge">Zugänge</a></nav>
+  <nav class="oben"><a href="/">Ankaufsliste</a><a href="/einstellungen">Einstellungen</a><a href="/zugaenge">Zugänge</a><a href="/zwei-faktor">Zwei-Faktor-Anmeldung</a></nav>
   <h1>Vertrag und Daten</h1>
   <p id="meldung" class="fehler" role="alert" tabindex="-1"></p>
   {% macro tag(t) %}{{ t[8:10] }}.{{ t[5:7] }}.{{ t[:4] }}{% endmacro %}
@@ -34,6 +34,12 @@ nav.oben{display:flex;gap:12px;justify-content:flex-end;font-size:14px;flex-wrap
       <label>Vertragsende<input type="date" id="ende" value="{{ fruehestens }}" min="{{ fruehestens }}"></label>
       <button class="knopf gefahr" type="button" id="kuendigen">Kündigen</button></details>{% endif %}{% endif %}
   </div>
+  {% if zustimmung or nachweise %}<h2>AGB und AV-Vertrag</h2>
+  <div class="karte" id="zustimmungen">
+    {% if zustimmung %}<p><b>Es gibt neue Fassungen.</b>{% if zustimmung.ab %} Sie gelten ab {{ tag(zustimmung.ab) }}.{% endif %} <a href="/zustimmung?weiter=%2Fkonto">Ansehen und zustimmen</a></p>
+    <p class="leise">Möchten Sie nicht zustimmen, können Sie den Vertrag oben kündigen und Ihre Daten exportieren.</p>{% endif %}
+    {% for n in nachweise %}<p>{{ n.titel }}, Version {{ n.version }}: zugestimmt am {{ tag(n.zeit) }} von {{ n.nutzer }}</p>{% endfor %}
+  </div>{% endif %}
   <h2>Verbrauch</h2>
   <div class="karte">
     {% for v in verbrauch %}

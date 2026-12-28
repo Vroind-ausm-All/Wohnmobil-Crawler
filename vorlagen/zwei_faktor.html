@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#24524a">
+<link rel="icon" href="/static/icon-192.png">
+<title>Zwei-Faktor-Anmeldung – {{ firma }}</title>
+<link rel="stylesheet" href="/static/mobil.css">
+<style>
+main{max-width:620px;margin:0 auto;padding:16px 16px 48px}
+nav.oben{display:flex;gap:12px;justify-content:flex-end;font-size:14px;flex-wrap:wrap}
+#qr svg{display:block;max-width:100%;height:auto;margin:8px 0} .schluessel{font-family:monospace;overflow-wrap:anywhere;font-size:16px}
+#codes ul{columns:2;list-style:none;padding:0;font-family:monospace;font-size:15px} .karte p{margin:6px 0} .karte .knopf{margin-top:8px} .ok{color:var(--gruen,#2f7d32)}
+@media(max-width:420px){ #codes ul{columns:1} }
+@media print{nav.oben,button{display:none}}
+</style>
+</head>
+<body>
+<main>
+  <nav class="oben"><a href="/">Ankaufsliste</a><a href="/einstellungen">Einstellungen</a><a href="/konto">Vertrag &amp; Daten</a></nav>
+  <h1>Zwei-Faktor-Anmeldung</h1>
+  <p id="meldung" class="fehler" role="alert" tabindex="-1"></p>
+  {% if not team %}
+  <p>Dafür brauchen Sie einen eigenen Zugang mit Passwort. Legen Sie ihn unter <a href="/zugaenge">Zugänge</a> an.</p>
+  {% else %}
+  <div class="karte" id="codes" hidden>
+    <h2>Ihre Notfallcodes</h2>
+    <p>Damit kommen Sie hinein, wenn Ihr Handy fehlt. Jeder Code gilt einmal. <b>Sie werden nur jetzt angezeigt:</b> Bitte ausdrucken oder sicher aufschreiben, nicht auf demselben Handy.</p>
+    <ul></ul>
+    <button class="knopf" type="button" id="drucken">Drucken</button> <button class="knopf primaer" type="button" id="fertig">Codes sind gesichert</button>
+  </div>
+  <div id="bereich">
+  {% if stand.aktiv_seit %}
+  <div class="karte">
+    <p class="ok"><b>Eingeschaltet</b> seit {{ stand.aktiv_seit[8:10] }}.{{ stand.aktiv_seit[5:7] }}.{{ stand.aktiv_seit[:4] }}</p>
+    <p{% if stand.codes < 3 %} class="fehler"{% endif %}>Noch {{ stand.codes }} von 10 Notfallcodes übrig.{% if stand.codes < 3 %} Bitte neue erzeugen.{% endif %}</p>
+  </div>
+  <form class="karte" id="aendern">
+    <h2>Ändern</h2>
+    <label>Passwort<input name="passwort" type="password" autocomplete="current-password" required></label>
+    <label>Aktueller Code der App oder Notfallcode<input name="code" autocomplete="one-time-code" maxlength="25" autocapitalize="none" spellcheck="false" required></label>
+    <button class="knopf" type="submit" data-aktion="codes">Neue Notfallcodes erzeugen</button>
+    <button class="knopf gefahr" type="submit" data-aktion="aus">Ausschalten</button>
+    <p class="leise">Neues Handy? Ausschalten und mit dem neuen Handy wieder einrichten.</p>
+  </form>
+  {% else %}
+  <div class="karte">
+    <p>Beim Anmelden fragen wir zusätzlich nach einem Code aus einer App auf Ihrem Handy. Wer nur Ihr Passwort kennt, kommt dann nicht hinein.</p>
+    <p class="leise">Sie brauchen eine Authenticator-App, zum Beispiel Google Authenticator, Microsoft Authenticator oder Apple Passwörter.</p>
+    <form id="start"><label>Zur Bestätigung Ihr Passwort<input name="passwort" type="password" autocomplete="current-password" required></label>
+      <button class="knopf primaer" type="submit">Einrichten</button></form>
+  </div>
+  <form class="karte" id="einschalten" hidden>
+    <h2>App verbinden</h2>
+    <p>Scannen Sie den QR-Code mit der Authenticator-App.</p>
+    <div id="qr" role="img" aria-label="QR-Code für die Authenticator-App"></div>
+    <p>Auf diesem Handy: <a id="adresse" href="#">in der App öffnen</a>. Oder diesen Schlüssel eintippen:</p>
+    <p class="schluessel" id="schluessel"></p>
+    <label>Code, den die App jetzt anzeigt<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required></label>
+    <button class="knopf primaer" type="submit">Einschalten</button>
+    <p class="leise">Andere Geräte, auf denen Sie angemeldet sind, werden dabei abgemeldet.</p>
+  </form>
+  {% endif %}
+  </div>
+  {% endif %}
+</main>
+{% if team %}<script>
+(function(){
+  var TOKEN = {{ token|tojson }}, meldung = document.getElementById('meldung');
+  function $(id){ return document.getElementById(id); }
+  function sende(form, aktion, d, dann){
+    var knoepfe = form.querySelectorAll('button');
+    knoepfe.forEach(function(b){ b.disabled = true; }); meldung.textContent = '';
+    fetch('/api/zwei-faktor/' + aktion, {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json','X-Scout-Token':TOKEN}, body:JSON.stringify(d)}).then(function(r){
+      if(r.status === 401){ location.href = '/login?weiter=%2Fzwei-faktor'; return; }
+      return r.json().catch(function(){ return {}; }).then(function(x){ if(!r.ok) throw new Error(x.fehler || ('Fehler ' + r.status)); dann(x); });
+    }).catch(function(e){ meldung.textContent = e.message; meldung.focus(); }).then(function(){ knoepfe.forEach(function(b){ b.disabled = false; }); });
+  }
+  function zeige(codes){
+    var ul = $('codes').querySelector('ul');
+    codes.forEach(function(c){ var li = document.createElement('li'); li.textContent = c; ul.appendChild(li); });
+    $('bereich').hidden = true; $('codes').hidden = false; window.scrollTo(0, 0);
+  }
+  $('drucken').onclick = function(){ print(); };
+  $('fertig').onclick = function(){ location.reload(); };
+  if($('start')) $('start').onsubmit = function(e){
+    e.preventDefault();
+    sende(this, 'start', {passwort: this.passwort.value}, function(x){
+      $('qr').innerHTML = x.qr; $('adresse').href = x.adresse; $('schluessel').textContent = x.geheimnis.replace(/(.{4})/g, '$1 ').trim();
+      $('start').parentNode.hidden = true; $('einschalten').hidden = false; $('einschalten').code.focus();
+    });
+  };
+  if($('einschalten')) $('einschalten').onsubmit = function(e){ e.preventDefault(); sende(this, 'aktivieren', {code: this.code.value}, function(x){ zeige(x.codes); }); };
+  if($('aendern')) $('aendern').onsubmit = function(e){
+    e.preventDefault();
+    var aktion = (e.submitter && e.submitter.dataset.aktion) || 'codes';
+    if(!confirm(aktion === 'aus' ? 'Zwei-Faktor-Anmeldung ausschalten? Zum Anmelden genügt dann wieder das Passwort.' : 'Neue Notfallcodes erzeugen? Die bisherigen gelten dann nicht mehr.')) return;
+    sende(this, aktion, {passwort: this.passwort.value, code: this.code.value}, function(x){ if(x.codes) zeige(x.codes); else location.reload(); });
+  };
+})();
+</script>{% endif %}
+</body>
+</html>

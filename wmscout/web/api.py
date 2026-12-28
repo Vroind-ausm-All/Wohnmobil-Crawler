@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import binascii
 import copy
+import hashlib
 import json
 import logging
 import mimetypes
@@ -40,6 +41,9 @@ from ..schalter import EingangDeaktiviert, eingang_pruefen, pruefe_eingaenge
 from ..audit import AuditSpeicher, einordnen
 from ..nutzung import nutzung
 from ..deal import DealSpeicher
+from .. import zwei_faktor
+from ..zwei_faktor import ZweiFaktor
+from ..registrierung import absaetze
 from ..team import hash_passwort, pruefe_passwort
 from .live import Ereignisse, art_fuer, sse_block
 from .sicherheit import SICHERHEITS_KOPF, LoginBremse
@@ -180,6 +184,8 @@ class Kontext:
         pruefe_eingaenge(cfg)                               # ebenso „eingaenge“ (Einzel- und Mandantenbetrieb, P2-04)
         deal_einstellungen(cfg)                             # ebenso „deal_score“ (P5-07)
         self.passwort_bremse = LoginBremse(3, 20, 86400)   # „Passwort vergessen“ je Absender und Adresse bzw. je Absender am Tag (P8b-04)
+        self.zwei_faktor = ZweiFaktor(db)
+        self.code_bremse = LoginBremse(10, 10**9, 900)     # falsche Codes je Zugang, gleich von welchem Absender (Phase 8d)
         self.kontomail = kontomail.einstellungen(cfg)       # Konto-Mails (P8b-01); ValueError bei falscher Konfiguration
         self.katalog_pfad = basis / "maengel.yaml"
         self.sperre = threading.Lock()          # Datenbankzugriffe nacheinander, Netzwerk parallel
@@ -188,6 +194,7 @@ class Kontext:
         self._vorschlaege: tuple[int, float, Ergebnis] | None = None
         self.whatsapp = WhatsAppCloud(cfg)
         self.konto = None                                   # Vertrag im Mandantenbetrieb (``KundenKonto``, P8c-01/02)
+        self.zustimmung = None                              # neue Fassungen von AGB/AV-Vertrag (``Zustimmung``, P8c-05)
         self.export_laeuft = threading.Lock()
         self.env = Environment(loader=FileSystemLoader(str(basis / "vorlagen")), autoescape=True)
         self.env.filters["euro"] = euro
@@ -380,7 +387,10 @@ def _bild_bytes(daten_url: str) -> bytes:
 
 # Gesperrter Mandant (P8b-07): nur lesen. Erlaubt bleiben An- und Abmelden, das eigene Passwort, reine Vorschauen – und Löschpflichten nach DSGVO
 _TROTZ_SPERRE = re.compile(r"/api/(?:login|logout|passwort/(?:vergessen|neu)|einladung/pruefen|suche/vorschau|einstellungen/vorschau"
-                           r"|datenschutz/ausfuehren|verkaufsanfrage/[0-9]+/widerruf|konto/kuendigen|konto/kuendigung-zurueck)")
+                           r"|datenschutz/ausfuehren|verkaufsanfrage/[0-9]+/widerruf|konto/kuendigen|konto/kuendigung-zurueck|zwei-faktor/[a-z]+)")
+# Seiten, die eine fällige Zustimmung zu neuen AGB/AV-Fassungen vorschaltet (P8c-05); Vertrag, Export und Auskunft bleiben offen
+_VOR_ZUSTIMMUNG = {"/", "/m", "/einrichtung", "/einstellungen", "/zugaenge", "/haendler", "/standorte", "/eingang", "/abdeckung", "/kennzahlen",
+                   "/kalibrierung", "/status", "/ankaeufe", "/verkaufen", "/anfragen"}
 # Neuanlagen, die eine harte Grenze des Tarifs sperrt (P8c-01); laufende Vorgänge (Fotos, Abschluss, Dokumente) nie
 _NEUANLAGE = {"/api/nutzer/einladen": ("nutzer",), "/api/standorte": ("standorte",), "/api/verkaufsanfrage": ("verkaufsanfragen", "speicher_mb"),
               "/api/besichtigung": ("speicher_mb",), "/api/import": ("speicher_mb",), "/api/import/mails": ("speicher_mb",),
@@ -612,6 +622,20 @@ class Anfrage:
             return self.html(k.env.get_template("einladung.html").render(firma=k.cfg["anschreiben"]["firma"]))
         if p == "/passwort":                               # P8b-04: ohne Token Link anfordern, mit Token (#-Teil) neues Passwort setzen
             return self.html(k.env.get_template("passwort.html").render(firma=k.cfg["anschreiben"]["firma"]))
+        if p in _VOR_ZUSTIMMUNG and (z := self.offene_zustimmung()) and z["pflicht"]:
+            return self.weiterleiten("/zustimmung?weiter=" + quote(self.h.path))
+        if p == "/zustimmung":                             # P8c-05: neue Fassung von AGB oder AV-Vertrag
+            self.nur_inhaber()
+            ziel, z = sicheres_ziel((self.query.get("weiter") or [None])[0]), self.offene_zustimmung()
+            if not z:
+                return self.weiterleiten(ziel)
+            return self.html(k.env.get_template("zustimmung.html").render(
+                firma=k.cfg["anschreiben"]["firma"], token=k.token, ziel=ziel, z=z, texte=[{**t, "absaetze": absaetze(t["inhalt"])} for t in z["texte"]]))
+        if p == "/zwei-faktor":                            # Phase 8d: zweiter Faktor für den eigenen Zugang
+            self.nur_inhaber()
+            return self.html(k.env.get_template("zwei_faktor.html").render(
+                firma=k.cfg["anschreiben"]["firma"], token=k.token, team=self.team_aktiv,
+                stand=k.zwei_faktor.stand(self.nutzer["id"]) if self.team_aktiv else None))
         if p == "/einrichtung":                            # P8b-06: Assistent beim ersten Login
             self.nur_inhaber()
             return self.html(self.einrichtung_seite())
@@ -656,6 +680,7 @@ class Anfrage:
         if p == "/api/ich":
             return self.json(200, {"nutzer": self.ich_mit_kuerzel(), "csrf": k.token, "team": k.team.hat_nutzer(),
                                    "einrichtung": bool(self.einrichtung_offen()), "gesperrt": self.gesperrt,
+                                   "zustimmung": bool((z := self.offene_zustimmung()) and z["pflicht"]),
                                    "rollen": ROLLEN, "status": STATUS, "besichtigung_status": BESICHTIGUNG_STATUS,
                                    "firma": {x: k.cfg["anschreiben"].get(x) for x in
                                              ("firma", "ansprechpartner", "telefon", "ort")},
@@ -751,7 +776,8 @@ class Anfrage:
                 self.nur_inhaber()
             return self.html(k.env.get_template(p[1:] + ".html").render(
                 firma=k.cfg["anschreiben"]["firma"], token=k.token, ich=self.nutzer, haendler=self.nutzer.get("rolle") == HAENDLER,
-                standort=k.haendler.standort(self.nutzer.get("standort_id")), standort_status=STANDORT_STATUS))
+                standort=k.haendler.standort(self.nutzer.get("standort_id")), standort_status=STANDORT_STATUS,
+                differenzbesteuerung=bool(k.cfg["rechner"]["differenzbesteuerung"])))
         if p == "/api/haendler/fahrzeuge":
             return self.json(200, k.haendler.sichtbare(self.standort_freigeschaltet()))
         if p == "/api/haendler/auktionen":
@@ -885,7 +911,8 @@ class Anfrage:
         if p in ("/verkaufen", "/anfragen"):
             return self.html(k.env.get_template(p[1:] + ".html").render(
                 firma=k.cfg["anschreiben"]["firma"], token=k.token, arten=vk.ARTEN, maengel=vk.MAENGEL, kanaele=vk.KANAELE,
-                status=vk.STATUS, ich=self.nutzer, team=self.team_aktiv))
+                status=vk.STATUS, ich=self.nutzer, team=self.team_aktiv,
+                differenzbesteuerung=bool(k.cfg["rechner"]["differenzbesteuerung"])))
         if p == "/api/verkaufsanfragen":
             return self.json(200, self.verkaufsanfragen())
         if m := re.fullmatch(r"/api/verkaufsanfrage/(\d+)", p):
@@ -1054,9 +1081,12 @@ class Anfrage:
             e = k.team.einladung_einloesen(token, neu)
             if not e:
                 raise Antwort(410, "Einladung ungültig, abgelaufen oder schon eingelöst – bitte eine neue anfordern")
-            sitzung = k.team.sitzung_anlegen(e["nutzer_id"])
+            zweiter = k.zwei_faktor.aktiv(e["nutzer_id"])
+            sitzung = None if zweiter else k.team.sitzung_anlegen(e["nutzer_id"])
         self.audit_name = e["name"]
         log.info("Einladung eingelöst: %s von %s", e["name"][:40], ip)
+        if zweiter:                                                     # der Link allein umgeht den zweiten Faktor nicht
+            return self.json(200, {"ok": True, "name": e["name"], "anmelden": True})
         return self._mit_sitzung({"ok": True, "name": e["name"]}, sitzung)
 
     # ----- Passwort vergessen (P8b-04, ADR-076): nach außen immer dieselbe Antwort in derselben Zeit
@@ -1154,12 +1184,85 @@ class Anfrage:
             time.sleep(1)
             raise Antwort(401, "Name oder Passwort falsch")
         with k.sperre:
+            zweiter = k.zwei_faktor.aktiv(nid)
+        if zweiter:
+            code = str(daten.get("code") or "")[:40]
+            if not code:                                                   # Passwort stimmt; zählt nicht als Fehlversuch und hebt keinen auf
+                raise Antwort(401, "Bitte den Code aus der Authenticator-App eingeben", grund="zwei_faktor")
+            self._code_pruefen(nid, name, code, 401)
+        with k.sperre:
             token = k.team.sitzung_anlegen(nid, gespeichert)
+            z = self._zustimmung_nach_login(token)
         if not token:                                                      # Passwort inzwischen geändert oder Zugang gesperrt
             raise Antwort(401, "Name oder Passwort falsch")
         k.bremse.erfolg(ip, name)
         log.info("Anmeldung: %s von %s", name[:40], ip)
-        return self._mit_sitzung({"ok": True}, token)
+        return self._mit_sitzung({"ok": True, **({"zustimmung": True} if z else {})}, token)
+
+    def _zustimmung_nach_login(self, token: str | None) -> bool:
+        self.nutzer = self.k.team.nutzer_zu_token(token)
+        try:
+            return bool(self.nutzer and self.offene_zustimmung())
+        finally:
+            self.nutzer = None                              # Audit und Nutzungszahlen führen die Anmeldung wie bisher nur mit dem Namen
+
+    # ----- Zwei-Faktor-Anmeldung (Phase 8d, ADR-081)
+    def _code_pruefen(self, nid: int, name: str, code: str, status: int):
+        """Code verbrauchen oder ``Antwort``. Prüfen und Zählen unter EINER Sperre: Gleichzeitige Versuche kommen nicht an der Bremse vorbei."""
+        k, ip = self.k, self.client_ip()
+        with k.sperre:
+            if warten := k.code_bremse.wartezeit("*", str(nid)):
+                raise Antwort(429, f"Zu viele falsche Codes – bitte in {max(1, warten // 60)} Minute(n) erneut versuchen", {"warten_sek": warten})
+            if k.zwei_faktor.einloesen(nid, code):
+                k.code_bremse.erfolg("*", str(nid))
+                return
+            k.code_bremse.fehlschlag("*", str(nid))
+            k.bremse.fehlschlag(ip, name)
+        log.warning("Falscher Zwei-Faktor-Code: %r von %s", name[:40], ip)
+        time.sleep(1)
+        raise Antwort(status, "Der Code ist falsch, abgelaufen oder schon benutzt", grund="zwei_faktor")
+
+    def zwei_faktor_aendern(self, daten: dict):
+        """Einrichten, einschalten, ausschalten, neue Notfallcodes – nur der eigene Zugang. Das Passwort (teuer) wird ohne Sperre geprüft."""
+        k, aktion, ip = self.k, self.pfad.rsplit("/", 1)[1], self.client_ip()
+        with k.sperre:
+            self.pruefe_zugriff(aendernd=True)
+            self.nur_inhaber()
+            if not self.team_aktiv:
+                raise Antwort(400, "Zuerst unter „Zugänge“ einen eigenen Zugang anlegen")
+            nid, name = self.nutzer["id"], self.nutzer["name"]
+            _, gespeichert = k.team.login_daten(name)
+            aktiv = k.zwei_faktor.aktiv(nid)
+        if aktion in ("start", "aktivieren") and aktiv:
+            raise Antwort(409, "Die Zwei-Faktor-Anmeldung ist schon eingeschaltet – bitte die Seite neu laden")
+        if aktion in ("aus", "codes") and not aktiv:
+            raise Antwort(409, "Die Zwei-Faktor-Anmeldung ist nicht eingeschaltet – bitte die Seite neu laden")
+        code = str(daten.get("code") or "")[:40]
+        if aktion == "aktivieren":
+            with k.sperre:
+                codes = k.zwei_faktor.aktiviere(nid, code, hashlib.sha256((self.sitzung or "").encode()).hexdigest())
+            if not codes:
+                raise Antwort(400, "Der Code stimmt nicht. Bitte den aktuellen Code der App eingeben und die Uhrzeit des Handys prüfen.")
+            log.info("Zwei-Faktor-Anmeldung eingeschaltet: %s", name[:40])
+            return self.json(200, {"ok": True, "codes": codes})
+        if warten := k.bremse.wartezeit(ip, name):
+            raise Antwort(429, f"Zu viele Fehlversuche – bitte in {max(1, warten // 60)} Minute(n) erneut versuchen", {"warten_sek": warten})
+        if not pruefe_passwort(str(daten.get("passwort") or "")[:200], gespeichert):
+            k.bremse.fehlschlag(ip, name)
+            time.sleep(1)
+            raise Antwort(403, "Das Passwort stimmt nicht", grund="passwort")
+        if aktion == "start":
+            with k.sperre:
+                geheimnis = k.zwei_faktor.beginne(nid)
+            if not geheimnis:
+                raise Antwort(409, "Die Zwei-Faktor-Anmeldung ist schon eingeschaltet – bitte die Seite neu laden")
+            adresse = zwei_faktor.adresse(geheimnis, name, k.cfg["anschreiben"]["firma"])
+            return self.json(200, {"geheimnis": geheimnis, "adresse": adresse, "qr": zwei_faktor.qr_svg(adresse)})
+        self._code_pruefen(nid, name, code, 403)
+        with k.sperre:
+            codes = k.zwei_faktor.neue_codes(nid) if aktion == "codes" else k.zwei_faktor.ausschalten(nid) and None
+        log.info("Zwei-Faktor-Anmeldung %s: %s", "ausgeschaltet" if aktion == "aus" else "mit neuen Notfallcodes", name[:40])
+        return self.json(200, {"ok": True, "codes": codes})
 
     # ----- Deal Intelligence (Phase E)
     def betrag_aus_query(self) -> int | None:
@@ -1323,7 +1426,32 @@ class Anfrage:
             leben = k.konto.leben
             extra = {"stand": k.konto.stand(), "tarif": k.konto.tarif(), "verbrauch": k.konto.verbrauch(k.db.con), "hinweis": k.konto.hinweis(),
                      "hart": leben.tarife["hart"], "fristen": leben.e, "fruehestens": leben.fruehestes_ende()}
+        if k.zustimmung is not None:
+            extra |= {"zustimmung": self.offene_zustimmung(), "nachweise": k.zustimmung.nachweise()}
         return k.env.get_template("konto.html").render(firma=k.cfg["anschreiben"]["firma"], token=k.token, **extra)
+
+    # ----- Zustimmung zu neuen Fassungen (P8c-05, ADR-081)
+    def offene_zustimmung(self) -> dict | None:
+        """Nur für den angemeldeten Inhaber – Mitarbeiter und Händler arbeiten ungestört weiter."""
+        if self.k.zustimmung is None or not self.team_aktiv or self.nutzer["rolle"] != "inhaber":
+            return None
+        return self.k.zustimmung.stand()
+
+    def zustimmen(self, daten: dict) -> dict:
+        self.nur_inhaber()
+        fassungen = daten.get("fassungen")
+        if self.k.zustimmung is None or not self.team_aktiv:
+            raise Antwort(404, "nicht gefunden")
+        if not isinstance(fassungen, dict) or not fassungen:
+            raise Antwort(400, "Bitte allen Texten zustimmen")
+        try:
+            self.k.zustimmung.erteilen(fassungen, self.nutzer["name"])
+        except StatusKonflikt:
+            raise Antwort(409, "Die Texte haben sich inzwischen geändert – bitte die Seite neu laden") from None
+        except MandantenFehler as e:
+            log.error("Zustimmung nicht gespeichert: %s", e)
+            raise Antwort(503, "Zurzeit nicht möglich – bitte später erneut versuchen") from e
+        return {"ok": True}
 
     def konto_aendern(self, daten: dict) -> dict:
         self.nur_inhaber()
@@ -1818,6 +1946,8 @@ class Anfrage:
                 raise Antwort(404, str(fehler)) from fehler
             kid = k.deal.speichern(e, erg, anlass="gespeichert", anfrage_id=int(m.group(1)), standort_id=standort, nutzer_id=self.nutzer["id"])
             return self.json(200, {"id": kid})
+        if p == "/api/zustimmung":
+            return self.json(200, self.zustimmen(daten))
         if p in ("/api/konto/kuendigen", "/api/konto/kuendigung-zurueck"):
             return self.json(200, self.konto_aendern(daten))
         if p == "/api/eingang/adresse":                    # P8a-02: Eingangsadresse anlegen (Team) bzw. neu erzeugen (nur Inhaber, alte wird ungültig)
@@ -2706,6 +2836,8 @@ def _bearbeite(a: Anfrage, handler, k: Kontext, methode: str):
                 return a.passwort_vergessen(daten)                 # ebenso, Wartezeit ohne Sperre (P8b-04)
             if a.pfad == "/api/passwort/neu":
                 return a.passwort_neu(daten)
+            if a.pfad in ("/api/zwei-faktor/start", "/api/zwei-faktor/aktivieren", "/api/zwei-faktor/aus", "/api/zwei-faktor/codes"):
+                return a.zwei_faktor_aendern(daten)
             if m := re.fullmatch(r"/api/zugaenge/(\w+)/test", a.pfad):
                 return a.zugang_testen(m.group(1))                 # Anfrage an den Anbieter ohne globale Sperre (F4)
         with k.sperre:

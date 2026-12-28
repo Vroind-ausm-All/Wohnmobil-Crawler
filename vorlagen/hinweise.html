@@ -1,0 +1,3 @@
+{# Hinweise nach P8c-06 (ADR-081); dieselben Sätze stehen für die JavaScript-Ansichten in static/kalkulation.js und static/mobil.js #}
+{% macro bewertung(differenz=true) %}<p class="meta leise" data-hinweis-bewertung>Marktwert, Max-EK und Gewinn sind Schätzungen aus Vergleichsangeboten und ersetzen keine eigene Prüfung des Fahrzeugs. Die Umsatzsteuer{{ " nach § 25a UStG" if differenz }} ist vereinfacht gerechnet, das ist keine Steuerberatung.</p>{% endmacro %}
+{% macro quellen() %}<p class="meta leise" data-hinweis-quellen>Sie nutzen hier Ihre eigenen Suchagenten und Zugänge. Ob und wie Sie die Angebote einer Börse verwenden dürfen, regeln deren Nutzungsbedingungen; dafür sind Sie selbst verantwortlich.</p>{% endmacro %}

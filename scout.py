@@ -31,7 +31,7 @@ if sys.version_info[:2] != (3, 13):
           "Unter Windows bitte über app.bat starten – das richtet automatisch eine passende Umgebung (.venv) ein.",
           file=sys.stderr)
 _fehlt = [paket for paket, modul in (("requests", "requests"), ("beautifulsoup4", "bs4"), ("PyYAML", "yaml"),
-                                     ("Jinja2", "jinja2")) if find_spec(modul) is None]
+                                     ("Jinja2", "jinja2"), ("segno", "segno")) if find_spec(modul) is None]
 if _fehlt:
     sys.exit(f"Fehlende Python-Pakete: {', '.join(_fehlt)}\n"
              "Windows: bitte das Programm per Doppelklick auf app.bat starten (installiert alles in .venv).\n"
@@ -56,6 +56,7 @@ from wmscout.bewertung.auswertung import bewerte_alle, bewerte_anzeige, dublette
 from wmscout.bewertung.deal_score import einstellungen as deal_einstellungen
 from wmscout.bewertung.rechner import Rechner
 from wmscout.plattform import Plattform
+from wmscout.zwei_faktor import ZweiFaktor
 from wmscout.datenbank import STATUS, Datenbank, wal_aktiv
 from wmscout.laufsperre import Laufsperre
 from wmscout.eingang import import_ordner
@@ -800,6 +801,11 @@ def cmd_nutzer(cfg, db, args):
         if not ok:
             sys.exit(f"{args.name} nicht gefunden")
         print("gespeichert" if args.email else "entfernt")
+    elif args.aktion == "zwei-faktor-aus":
+        nid = next((n["id"] for n in team.nutzer_liste(nur_aktive=False, auch_haendler=True) if n["name"] == args.name), None)
+        if nid is None or not ZweiFaktor(db).ausschalten(nid, sitzungen_beenden=True):
+            sys.exit(f"{args.name}: nicht gefunden oder Zwei-Faktor-Anmeldung nicht eingeschaltet")
+        print("Zwei-Faktor-Anmeldung ausgeschaltet, bestehende Anmeldungen beendet. Zum Anmelden genügt jetzt wieder das Passwort.")
     elif args.aktion in ("sperren", "entsperren"):
         ok = team.nutzer_aktiv_setzen(args.name, args.aktion == "entsperren")
         print("gespeichert" if ok else f"{args.name} nicht gefunden")
@@ -1070,8 +1076,9 @@ def main():
     r.add_argument("--marktwert", type=int, help="eigener Marktwert (z. B. aus mobile.de/DAT) statt Vergleich")
     r.add_argument("--anschreiben", action="store_true", help="passendes Anschreiben mit ausgeben")
     n = sub.add_parser("nutzer", help="Team-Zugänge für die Handy-App verwalten")
-    n.add_argument("aktion", choices=["anlegen", "einladen", "liste", "passwort", "email", "sperren", "entsperren"],
-                   help="einladen: Zugang mit Einmal-Link anlegen – das Passwort legt der Eingeladene selbst fest")
+    n.add_argument("aktion", choices=["anlegen", "einladen", "liste", "passwort", "email", "zwei-faktor-aus", "sperren", "entsperren"],
+                   help="einladen: Zugang mit Einmal-Link anlegen – das Passwort legt der Eingeladene selbst fest; "
+                        "zwei-faktor-aus: Handy und Notfallcodes verloren")
     n.add_argument("name", nargs="?")
     n.add_argument("--rolle", choices=list(ROLLEN), default="mitarbeiter")
     n.add_argument("--telefon", help="Handynummer international, z. B. +491701234567 (für WhatsApp)")

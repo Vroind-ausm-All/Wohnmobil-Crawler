@@ -361,6 +361,8 @@ plattform:
   betreiber_email: ""              # optional: Hinweis bei jeder neuen Registrierung
   texte_geprueft: false            # true erst nach anwaltlicher Prüfung
   texte:                           # bei jeder Änderung „version“ erhöhen und den Dienst neu starten; Entwürfe: docs/recht/
+    # Neue Fassung: Bestehende Kunden werden nach der Anmeldung um Zustimmung gebeten. Optional je Text ab: 2027-03-01 – bis zu diesem Tag können
+    # sie verschieben (AGB-Entwurf § 11: 6 Wochen Vorlauf), danach ist die Zustimmung nötig. Auch die App neu starten.
     agb: {datei: "", version: ""}  # z. B. {datei: recht/agb.md, version: "1.0"} (relativ zum Projektordner)
     av: {datei: "", version: ""}
     datenschutz: {datei: "", version: ""}

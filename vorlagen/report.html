@@ -1,4 +1,4 @@
-<!doctype html>
+{% import 'hinweise.html' as hinweise %}<!doctype html>
 <html lang="de">
 <head>
 <meta charset="utf-8">
@@ -552,6 +552,7 @@ textarea{width:100%;font:14px/1.55 system-ui,sans-serif;padding:10px;border-radi
           </table>
           <p class="fair"><b>Fair-Check:</b> Erstangebot = {{ b.fair_anteil | anteil }}, Max-EK = {{ b.max_anteil | anteil }} vom Marktwert privat.
             {% if fair_untergrenze %}Untergrenze {{ fair_untergrenze | anteil }}.{% endif %}{% if b.fair_hinweis %} {{ b.fair_hinweis }}.{% endif %}</p>
+          {{ hinweise.bewertung(differenzbesteuerung) }}
         {% endif %}
       </div>
       <div>
