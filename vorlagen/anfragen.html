@@ -27,6 +27,7 @@ nav.oben{display:flex;gap:12px;justify-content:flex-end;font-size:14px}
   <div class="reihe" role="group" aria-label="Status">
     <button class="knopf klein primaer" data-filter="">Alle offenen</button>{% for key, text in status.items() %}<button class="knopf klein" data-filter="{{ key }}">{{ text }}</button>{% endfor %}
   </div>
+  {% import 'hinweise.html' as hinweise %}{{ hinweise.bewertung(differenzbesteuerung) }}
   <div class="spalten">
     <div id="liste"><p class="leise">Lade …</p></div>
     <div id="detail"><p class="leise leer">Anfrage links auswählen.</p></div>

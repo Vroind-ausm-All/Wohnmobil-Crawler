@@ -21,7 +21,7 @@ from pathlib import Path
 
 from .sicherung import SicherungsFehler, oeffne_lesend, sichere
 
-AKTUELLE_VERSION = 26
+AKTUELLE_VERSION = 27
 
 
 class MigrationsFehler(RuntimeError):
@@ -645,6 +645,14 @@ def _schritt_26(con: sqlite3.Connection):
         schluessel TEXT PRIMARY KEY, wert TEXT NOT NULL, geaendert_am TEXT NOT NULL, geaendert_von INTEGER REFERENCES nutzer(id))""")
 
 
+def _schritt_27(con: sqlite3.Connection):
+    """Additive v27 (Phase 8d, ADR-081): Zwei-Faktor-Anmeldung. Beginnt leer – die Anmeldung bleibt wie bisher, bis ein Inhaber sie einschaltet."""
+    con.execute("""CREATE TABLE IF NOT EXISTS zwei_faktor (
+        nutzer_id INTEGER PRIMARY KEY REFERENCES nutzer(id), geheimnis TEXT NOT NULL, aktiv_seit TEXT, letzter_schritt INTEGER NOT NULL DEFAULT 0)""")
+    con.execute("""CREATE TABLE IF NOT EXISTS zwei_faktor_codes (
+        nutzer_id INTEGER NOT NULL REFERENCES nutzer(id), code_hash TEXT NOT NULL, PRIMARY KEY (nutzer_id, code_hash))""")
+
+
 SCHRITTE: dict[int, Callable[[sqlite3.Connection], None]] = {2: _schritt_2, 3: _schritt_3, 4: _schritt_4, 5: _schritt_5,
                                                              6: _schritt_6, 7: _schritt_7, 8: _schritt_8, 9: _schritt_9,
                                                              10: _schritt_10, 11: _schritt_11, 12: _schritt_12, 13: _schritt_13,
@@ -652,7 +660,7 @@ SCHRITTE: dict[int, Callable[[sqlite3.Connection], None]] = {2: _schritt_2, 3: _
                                                              16: _schritt_16, 17: _schritt_17, 18: _schritt_18,
                                                              19: _schritt_19, 20: _schritt_20, 21: _schritt_21, 22: _schritt_22,
                                                              23: _schritt_23, 24: _schritt_24, 25: _schritt_25,
-                                                             26: _schritt_26}
+                                                             26: _schritt_26, 27: _schritt_27}
 
 _SCHEMA_VERSION = ("CREATE TABLE IF NOT EXISTS schema_version ("
                    "version INTEGER PRIMARY KEY, angewendet_am TEXT NOT NULL)")

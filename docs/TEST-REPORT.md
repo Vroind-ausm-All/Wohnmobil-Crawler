@@ -4,6 +4,21 @@ Nur tatsächlich ausgeführte Prüfungen. Nicht Ausgeführtes steht unter „nic
 
 ---
 
+## Großpaket B – P8c-05, P8c-06, Zwei-Faktor-Anmeldung (28.12.2026) · REVIEW
+
+| Prüfung | Ergebnis |
+|---|---|
+| Vollsuite (Linux, Python 3.13), nach den QA-Korrekturen, in drei parallelen Teilen | 3175 passed (1031 + 1197 + 947) |
+| `tests/test_zwei_faktor.py`, `tests/test_zustimmung.py` (RFC-Vektoren, Einmalgültigkeit, gleichzeitige Codes, Bremsen, Einladung und Passwort-Link, Migration v26→v27, Stichtage, Nachweise, Hinweise) | 36 passed |
+| Klicktest in Chromium, 375 und 1200 px, nach den QA-Korrekturen (Zustimmen, Einrichten, Anmelden mit App-Code und Notfallcode, Ausschalten) | in Ordnung, keine Überbreite |
+| QR-Code aus dem Bildschirmfoto zurückgelesen (OpenCV) | stimmt mit der otpauth-Adresse überein |
+| `ruff check .` | grün |
+| QA-Review (qa-security-reviewer) | Freigabe mit Auflagen; H1, H2, M1–M3, N1, N2 behoben, N3 dokumentiert; Korrekturen nicht erneut durch QA geprüft |
+| Echte Authenticator-App, Safari/iOS | **nicht geprüft** |
+| Windows | **nicht geprüft** (CI nach dem Push) |
+
+---
+
 ## Großpaket A – P8b-08, P8c-01, P8c-02 (27.12.2026) · REVIEW
 
 | Prüfung | Ergebnis |

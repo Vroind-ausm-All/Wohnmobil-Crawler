@@ -6,6 +6,21 @@ Wert „–“.
 
 ---
 
+## Großpaket B – P8c-05, P8c-06, Zwei-Faktor-Anmeldung: Zustimmung, Hinweise, 2FA (28.12.2026) · Status: REVIEW
+
+- **Auftrag:** Betreiber: „Ja, starte mit Großpaket B“ (einschließlich der Zwei-Faktor-Anmeldung aus Phase 8d). Zweig vom Integrationszweig (nach PR #78).
+- **Umsetzung:** Erneute Zustimmung des Inhabers bei neuer Fassung von AGB oder AV-Vertrag, mit optionalem Datum `ab` zum Verschieben (`zustimmung.py`,
+  Seite `/zustimmung`, Nachweise unter „Vertrag & Daten“, Anzeige in `/betrieb`). Hinweise zu Schätzung, Steuer und Quellen (`vorlagen/hinweise.html`).
+  Zwei-Faktor-Anmeldung für Inhaber mit QR-Code und Notfallcodes (`zwei_faktor.py`, Schema v27, `scout.py nutzer zwei-faktor-aus`). Neue
+  Abhängigkeit `segno`. ADR-081. Ausgeliefert: Zustimmung wirkt erst mit `texte_geprueft: true`, zweiter Faktor freiwillig.
+- **QA (qa-security-reviewer):** Freigabe mit Auflagen, nichts Kritisches. Behoben: H1 gesperrte und beendete Kunden kamen nicht mehr zum Lesen; H2 die
+  Handy-App sprang mitten in einer Eingabe zur Zustimmung; M1 der Service Worker speicherte die Zustimmungsseite als App; M2 ein späterer Text wurde
+  zu früh erzwungen; M3 Anmeldung genau beim Einschalten; N1 Bremse beim Einschalten; N2 Sonderzeichen im Code ergaben Fehler 500. N3 (Wortlaut
+  alter Fassungen wird nicht gespeichert): Der Betreiber bewahrt jede Datei auf, Hinweis in `config.yaml` und Betriebsdoku. Kein zweiter QA-Durchgang.
+- **Nicht geprüft:** echte Authenticator-App (QR-Code mit OpenCV zurückgelesen, Codes nach RFC 6238), Safari/iOS, rechtliche Wirkung der Texte, Windows (CI).
+
+---
+
 ## Großpaket A – P8b-08, P8c-01, P8c-02: vom Test bis zur Löschung (27.12.2026) · Status: REVIEW
 
 - **Auftrag:** Betreiber: „Großpaket A fertigstellen“ (damit Phase 8c für diese Pakete freigegeben). Zweig vom Integrationszweig (nach PR #77).

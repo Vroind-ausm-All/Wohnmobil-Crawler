@@ -18,6 +18,10 @@
   <form id="f" autocomplete="on">
     <label>Name<input name="name" autocomplete="username" required autocapitalize="words"></label>
     <label>Passwort<input name="passwort" type="password" autocomplete="current-password" required></label>
+    <div id="zweiter" hidden>
+      <label><span id="code-text">Code aus der Authenticator-App</span><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="25" autocapitalize="none" spellcheck="false"></label>
+      <p><button class="knopf klein" type="button" id="notfall">Notfallcode verwenden</button></p>
+    </div>
     <button class="knopf primaer" type="submit">Anmelden</button>
     <p id="fehler" class="fehler" role="alert"></p>
     {% if passwort_vergessen %}<p><a href="/passwort">Passwort vergessen?</a></p>{% endif %}
@@ -29,13 +33,23 @@ document.getElementById('f').onsubmit = function(e){
   var f = e.target, fehler = document.getElementById('fehler');
   fehler.textContent = '';
   fetch('/api/login', {method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({name: f.name.value, passwort: f.passwort.value})})
-    .then(function(r){ return r.json().then(function(d){ if(!r.ok) throw new Error(d.fehler); }); })
-    .then(function(){
+    body: JSON.stringify({name: f.name.value, passwort: f.passwort.value, code: f.code.value})})
+    .then(function(r){ return r.json().then(function(d){ if(!r.ok){ var x = new Error(d.fehler); x.grund = d.grund; throw x; } return d; }); })
+    .then(function(d){
       // Ziel prüft der Server (sicheres_ziel, Q6); zur Sicherheit hier nochmals: nur „/pfad“, nie „//…“ oder „/\\…“
       var ziel = {{ ziel|tojson }};
-      location.href = /^\/(?![\/\\])/.test(ziel) ? ziel : '/m';
-    }, function(err){ fehler.textContent = err.message || 'Anmeldung fehlgeschlagen'; });
+      ziel = /^\/(?![\/\\])/.test(ziel) ? ziel : '/m';
+      location.href = d.zustimmung ? '/zustimmung?weiter=' + encodeURIComponent(ziel) : ziel;
+    }, function(err){
+      var z = document.getElementById('zweiter'), neu = err.grund === 'zwei_faktor' && z.hidden;
+      if(err.grund === 'zwei_faktor'){ z.hidden = false; f.code.required = true; f.code.value = ''; f.code.focus(); }
+      fehler.textContent = neu ? '' : err.message || 'Anmeldung fehlgeschlagen';
+    });
+};
+document.getElementById('notfall').onclick = function(){
+  var c = document.getElementById('f').code;
+  document.getElementById('code-text').textContent = 'Notfallcode (xxxx-xxxx-xxxx-xxxx)';
+  c.setAttribute('inputmode', 'text'); c.setAttribute('autocomplete', 'off'); this.hidden = true; c.value = ''; c.focus();
 };
 </script>
 </body>

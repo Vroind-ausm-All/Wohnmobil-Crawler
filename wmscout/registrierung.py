@@ -15,7 +15,7 @@ import re
 import secrets
 import sqlite3
 import unicodedata
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -115,8 +115,24 @@ def lade_texte(p: dict, basis: Path) -> dict[str, dict]:
             inhalt = (basis / datei).read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as e:
             raise RegistrierungsFehler(f"plattform → texte → {art}: {datei} nicht lesbar ({type(e).__name__})") from e
-        erg[art] = {"titel": titel, "version": version[:40], "inhalt": inhalt,
+        ab = str(t.get("ab") or "")
+        if ab:
+            try:
+                ab = date.fromisoformat(ab).isoformat()
+            except ValueError:
+                raise RegistrierungsFehler(f"plattform → texte → {art}: „ab“ als Datum JJJJ-MM-TT angeben") from None
+        erg[art] = {"titel": titel, "version": version[:40], "ab": ab or None, "inhalt": inhalt,
                     "fassung": f"{version[:40]} (sha256 {hashlib.sha256(inhalt.encode()).hexdigest()[:16]})"}
+    return erg
+
+
+def absaetze(text: str) -> list[tuple[str, str]]:
+    """Rechtstext für die Anzeige: Überschriften (#) und Absätze; der Wortlaut bleibt vollständig, nur ** und # entfallen."""
+    erg = []
+    for block in re.split(r"\n\s*\n", text.replace("\r\n", "\n").strip()):
+        for i, teil in enumerate(re.split(r"(?m)^(#{1,4} .*)$", block)):
+            if teil.strip():
+                erg.append(("h" if i % 2 else "p", teil.strip().lstrip("#").strip().replace("**", "") if i % 2 else teil.strip("\n").replace("**", "")))
     return erg
 
 

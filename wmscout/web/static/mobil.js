@@ -377,6 +377,10 @@
         (v.art === ab.gewaehlt ? " <b>✓ gerechnet</b>" : "") + "</li>";
     }).join("") + "</ul>" + (ab.hinweis ? "<span>" + esc(ab.hinweis) + "</span>" : "") + "</div>";
   }
+  function bewertungHinweis() {                                             // P8c-06: Wortlaut wie vorlagen/hinweise.html
+    return '<p class="leise" data-hinweis-bewertung="">Marktwert, Max-EK und Gewinn sind Schätzungen aus Vergleichsangeboten und ersetzen keine eigene Prüfung des Fahrzeugs. ' +
+      "Die Umsatzsteuer" + (S.ich.differenzbesteuerung ? " nach § 25a UStG" : "") + " ist vereinfacht gerechnet, das ist keine Steuerberatung.</p>";
+  }
   function hinweisZeilen(f) {
     return (f.hinweise || []).map(function (h) { return '<p class="hinweis info">⚠ ' + esc(h) + "</p>"; }).join("");
   }
@@ -442,7 +446,7 @@
           (b.haendler_niveau ? ", Niveau " + eur(b.haendler_niveau) + (b.vk_gedeckelt ? " – Händler-VK darauf begrenzt" : "") + (b.haendler_konflikt ? " – billiger als privat (Datenkonflikt), keine Obergrenze" : "") : " – zu wenige für eine Obergrenze") + "</p>" : "") +
         abholZeile(b) +
         '<a class="knopf klein" href="' + link(f.url) + '" target="_blank" rel="noopener">Anzeige öffnen ↗</a></div>' +
-        risikoZeile(f, true) + maengelZeile(f, true) + hinweisZeilen(f) + preisverlaufKarte(f) + gruppeKarte(f) +
+        risikoZeile(f, true) + maengelZeile(f, true) + hinweisZeilen(f) + bewertungHinweis() + preisverlaufKarte(f) + gruppeKarte(f) +
         (f.anbieter ? '<div class="karte"><div class="zeile"><span class="leise">Anbieter</span>' + anbTag(f) + "</div>" +
           '<label>Anbieter korrigieren<select id="anbieter"><option value="">–</option><option value="privat">privat</option>' +
           '<option value="gewerblich">gewerblich</option><option value="unbekannt">unbekannt</option></select></label></div>' : "") +
@@ -914,7 +918,10 @@
   document.addEventListener("visibilitychange", function () { if (document.hidden && B) speichern(); });
 
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(function () {});
-  ladeIch().then(function () { route(); syncAnzeige(); synchronisiere(); }, function (e) {
+  ladeIch().then(function () {
+    // P8c-05: nur beim Start (die App kann aus dem Speicher kommen), nie mitten in einer Eingabe
+    if (S.ich.zustimmung && navigator.onLine) { location.href = "/zustimmung?weiter=%2Fm"; return; }
+    route(); syncAnzeige(); synchronisiere(); }, function (e) {
     inhalt.innerHTML = '<p class="hinweis warn">' + esc(e.message) + "</p>";
   });
 })();

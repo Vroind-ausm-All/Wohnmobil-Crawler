@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#24524a">
+<link rel="icon" href="/static/icon-192.png">
+<title>Neue Vertragstexte – {{ firma }}</title>
+<link rel="stylesheet" href="/static/mobil.css">
+<style>
+main{max-width:760px;margin:0 auto;padding:16px 16px 48px}
+.text{max-height:45vh;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:4px 14px;margin:8px 0;overflow-wrap:anywhere}
+.text h3{font-size:16px} .text p{white-space:pre-line}
+label.ja{display:flex;gap:10px;align-items:flex-start} label.ja input{width:22px;height:22px;margin:0;flex:none}
+.reihe{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:12px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Neue Vertragstexte</h1>
+  {% macro tag(t) %}{{ t[8:10] }}.{{ t[5:7] }}.{{ t[:4] }}{% endmacro %}
+  <p>Wir haben unsere Vertragstexte geändert. Bitte lesen Sie die Texte und stimmen Sie zu.</p>
+  <form id="f">
+  {% for t in texte %}
+  <h2>{{ t.titel }}</h2>
+  <p class="leise">Version {{ t.version }}{% if t.ab %}, gilt ab {{ tag(t.ab) }}{% endif %}</p>
+  <div class="text" tabindex="0" role="region" aria-label="{{ t.titel }}">{% for art, inhalt in t.absaetze %}{% if art == "h" %}<h3>{{ inhalt }}</h3>{% else %}<p>{{ inhalt }}</p>{% endif %}{% endfor %}</div>
+  <label class="ja"><input type="checkbox" required data-art="{{ t.art }}" data-fassung="{{ t.fassung }}"> <span>{{ {"agb": "Ich stimme den Allgemeinen Geschäftsbedingungen", "av": "Ich stimme dem Vertrag über die Auftragsverarbeitung"}[t.art] }} in Version {{ t.version }} zu.</span></label>
+  {% endfor %}
+  <p id="meldung" class="fehler" role="alert" tabindex="-1"></p>
+  <div class="reihe"><button class="knopf primaer" type="submit">Zustimmen</button>{% if not z.pflicht %}<a class="knopf" href="{{ ziel }}">Später entscheiden</a>{% endif %}</div>
+  </form>
+  <p class="leise">Möchten Sie nicht zustimmen? Unter <a href="/konto">Vertrag und Daten</a> können Sie kündigen und alle Daten exportieren. Ihre Mitarbeiter arbeiten in der Zwischenzeit normal weiter.</p>
+</main>
+<script>
+document.getElementById('f').onsubmit = function(e){
+  e.preventDefault();
+  var fassungen = {}, knopf = this.querySelector('button'), meldung = document.getElementById('meldung');
+  this.querySelectorAll('[data-art]').forEach(function(x){ if(x.checked) fassungen[x.dataset.art] = x.dataset.fassung; });
+  knopf.disabled = true; meldung.textContent = '';
+  fetch('/api/zustimmung', {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json','X-Scout-Token':{{ token|tojson }}}, body:JSON.stringify({fassungen: fassungen})}).then(function(r){
+    if(r.status === 401){ location.href = '/login'; return; }
+    return r.json().catch(function(){ return {}; }).then(function(x){ if(!r.ok) throw new Error(x.fehler || ('Fehler ' + r.status)); location.href = {{ ziel|tojson }}; });
+  }).catch(function(e){ knopf.disabled = false; meldung.textContent = e.message; meldung.focus(); });
+};
+</script>
+</body>
+</html>

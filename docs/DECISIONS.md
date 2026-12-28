@@ -1841,3 +1841,24 @@ Format: Kontext · Entscheidung · Alternativen · Folgen. Status: **gilt**, **v
   7. **Im Protokoll des Betreibers steht „Kunde“**, nicht der Name des Mitarbeiters.
 * **Folgen / offen:** Zahlungseingang setzt der Betreiber von Hand, bis P8c-03 ihn meldet. Preise und Mengen: F19. Kunden erhalten außer der
   Bestätigung der Löschung keine Mails zu Fristen; sie sehen Hinweise in der App.
+
+## ADR-081 – Zustimmung zu neuen Fassungen, Hinweise, Zwei-Faktor-Anmeldung · angenommen (28.12.2026)
+
+* **Kontext:** P8c-05, P8c-06 und die Zwei-Faktor-Anmeldung aus Phase 8d, die vor dem ersten zahlenden Fremdkunden stehen soll.
+* **Entscheidung:**
+  1. **Verglichen wird die Fassung samt Prüfwert des Inhalts.** Auch eine geänderte Datei mit alter Versionsnummer verlangt eine neue Zustimmung.
+     Zustimmungen werden nur ergänzt.
+  2. **Es entscheidet der Inhaber.** Nach der Anmeldung sieht er die geänderten Texte. Bis zum Datum `ab` des Textes kann er verschieben
+     (AGB-Entwurf § 11), danach führt jede Hauptseite dorthin. „Vertrag & Daten“, Kündigung, Export und Auskunft bleiben offen; Mitarbeiter
+     arbeiten weiter.
+  3. **Umgeleitet werden Seiten, nicht die JSON-Schnittstellen:** Eine laufende Besichtigung am Handy verliert keine Eingaben. Die Zustimmung
+     ist ein Vertragsschritt, keine Zugriffssperre.
+  4. **Gefragt wird nur, wer schon online zugestimmt hat** und dessen Vertrag weiterläuft. Ungeprüfte oder nicht lesbare Texte sperren niemanden aus.
+  5. **Zweiter Faktor: TOTP nach RFC 6238** mit der Standardbibliothek, freiwillig je Inhaber. Jeder Code gilt einmal; dazu zehn Notfallcodes,
+     nur als Hash. Eine Einladung meldet einen Zugang mit zweitem Faktor nicht mehr direkt an. Falsche Codes bremst eine eigene Grenze je Zugang.
+  6. **Das TOTP-Geheimnis liegt lesbar in der Datenbank des Betriebs.** Eine Verschlüsselung mit einem Schlüssel auf demselben Server brächte
+     wenig und machte Sicherungen vom Schlüssel abhängig. Es fehlt in Export, Log und Audit.
+  7. **`segno` für den QR-Code:** reines Python ohne weitere Abhängigkeiten, mit Prüfsummen gesperrt.
+  8. **Die Hinweise stehen in einer Vorlage** (`vorlagen/hinweise.html`), für die Handy-App mit gleichem Wortlaut in `mobil.js`.
+* **Folgen / offen:** Kunden erhalten zu neuen Fassungen keine Mail; die Mitteilung in Textform (AGB § 11) verschickt der Betreiber. Eine Pflicht
+  zur Zwei-Faktor-Anmeldung gibt es nicht. Die Betreiber-Verwaltung hat weiterhin nur ein Passwort und bleibt auf Tailscale beschränkt.

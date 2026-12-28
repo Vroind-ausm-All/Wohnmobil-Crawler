@@ -606,7 +606,7 @@ def test_neuer_kunde_beginnt_mit_test_und_standardtarif(grund, srv, app):
     assert e["status"] == TEST and e["tarif"] == "klein" and e["frist"] > date.today().isoformat()
     c = Client(app.server_address[1], host="eins.scout.example.de").anmelden(GUT["name"], GUT["passwort"])
     assert c("POST", "/api/verkaufsanfrage", VA)[0] == 200                                               # Testkunde arbeitet ganz normal
-    assert "Testzeit läuft bis" in c("GET", "/")[1]
+    assert "Testzeit läuft bis" in c("GET", "/konto")[1]                                                  # „/“ verlangt hier die Zustimmung: Testfassung „1“
 
 
 # ---------------------------------------------------------------- Betreiber-Seite und Kommandozeile

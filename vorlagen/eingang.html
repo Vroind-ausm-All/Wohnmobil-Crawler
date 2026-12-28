@@ -30,6 +30,8 @@ td.z{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
   <p class="leise">So kommen Suchbenachrichtigungen der Börsen automatisch in Ihre Ankaufsliste: Suchagent bei der Börse anlegen, Benachrichtigungen
     an Ihre persönliche Eingangsadresse weiterleiten – fertig. Es wird nichts bei den Börsen abgerufen und niemand angeschrieben.</p>
 
+  {% import 'hinweise.html' as hinweise %}{{ hinweise.quellen() }}
+
   <h2>Ihre Eingangsadresse</h2>
   {% if m.hinweis %}
     <p class="warnung" id="hinweis">{{ m.hinweis }}</p>

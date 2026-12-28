@@ -27,6 +27,7 @@ nav.oben{display:flex;gap:12px;justify-content:flex-end;font-size:14px}
   <p class="hinweis info">Vorschau: So sehen geprüfte Standorte die freigegebenen Verkaufsanfragen – ohne Namen, Telefon, E-Mail und genaue Adresse.</p>
   {% endif %}
   <p class="leise">Fahrzeuge privater Verkäufer, die einer Weitergabe zugestimmt haben und von uns freigegeben wurden. „Interesse melden“ ist unverbindlich – wir melden uns.</p>
+  {% import 'hinweise.html' as hinweise %}{{ hinweise.bewertung(differenzbesteuerung) }}
   <div id="liste" class="raster"><p class="leise">Lade …</p></div>
   <div id="beendet"></div>
 </main>
