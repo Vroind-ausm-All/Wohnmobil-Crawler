@@ -310,12 +310,15 @@ Klarna, Überweisung; F19 später; F20 Freischaltung durch den Betreiber; F21 Er
 | P8c-02 | P1 | Status-Lebenszyklus Test → aktiv → überfällig → gesperrt → gekündigt → gelöscht | scout-data-engineer | P8b-02 | DONE (PR #78, ADR-080) |
 | P8c-03 | P1 | Zahlungsanbieter: gehostete Bezahlseite, Kundenportal, signierte Webhooks | source-integrations, qa-security-reviewer | Anbieterwahl, Konto | BLOCKED (Regel 13, Zahlungsarten entschieden) |
 | P8c-04 | P2 | Rechnungen über den Zahlungsanbieter | source-integrations | P8c-03 | BLOCKED |
-| P8c-05 | P1 | Rechtstexte der Plattform als Vorlagen (AGB, AV-Vertrag mit TOM, Unterauftragsverarbeiter, Datenschutz), versionierte Zustimmung | Orchestrator | – | REVIEW (Großpaket B, ADR-081; Entwürfe in `docs/recht/`, **Prüfung durch Anwalt offen**) |
-| P8c-06 | P3 | Hinweise in der App: Schätzung, §25a keine Steuerberatung, Quellenverantwortung | scout-ui-engineer | – | REVIEW (Großpaket B, ADR-081) |
+| P8c-05 | P1 | Rechtstexte der Plattform als Vorlagen (AGB, AV-Vertrag mit TOM, Unterauftragsverarbeiter, Datenschutz), versionierte Zustimmung | Orchestrator | – | DONE (PR #79, ADR-081; Entwürfe in `docs/recht/`, **Prüfung durch Anwalt offen**) |
+| P8c-06 | P3 | Hinweise in der App: Schätzung, §25a keine Steuerberatung, Quellenverantwortung | scout-ui-engineer | – | DONE (PR #79, ADR-081) |
 
-Aus 8d vorgezogen: Zwei-Faktor-Anmeldung für Inhaber – REVIEW (Großpaket B, ADR-081, Schema v27).
+Aus 8d vorgezogen: Zwei-Faktor-Anmeldung für Inhaber – DONE (PR #79, ADR-081, Schema v27).
 
-Später (8d): CSP ohne `unsafe-inline`, CSRF je Sitzung, Penetrationstest, Überwachung, Staging, gesteuerte Updates, P7-04b.
+Sicherheit und Betrieb aus 8d (Großpaket C, ADR-082) – REVIEW: Skripte nur mit Einmal-Kennzeichen (CSP), CSRF-Token je Anmeldung, Überwachung
+mit Alarm per Mail (Timer und Empfänger ab Werk aus).
+
+Später (8d): Penetrationstest (extern), Staging, gesteuerte Updates, P7-04b.
 
 ---
 

@@ -6,6 +6,22 @@ Wert „–“.
 
 ---
 
+## Großpaket C – Phase 8d: Skripte nur mit Kennzeichen, Schutz-Token je Anmeldung, Überwachung mit Alarm (28.12.2026) · Status: REVIEW
+
+- **Auftrag:** Betreiber: „Nächstes Großpaket fertigstellen“ (Vorschlag: CSP, CSRF je Anmeldung, Überwachung mit Alarm). Zweig vom Integrationszweig
+  (nach PR #79).
+- **Umsetzung:** Einmal-Kennzeichen (Nonce) für alle Skripte und Style-Elemente, Inline-Handler entfernt; CSRF-Token aus der Sitzung abgeleitet;
+  `wmscout/ueberwachung.py` mit `scout.py ueberwachung [--melden|--testmail]`, Timer (nicht eingeschaltet), Anzeige in `/betrieb`. Keine
+  Migration, keine neue Abhängigkeit. ADR-082.
+- **Im Klicktest gefunden und behoben:** `live.js` wird in der Ankaufsliste nachgeladen und wurde blockiert; Druckknopf im Vertragsentwurf ohne Funktion.
+- **QA (qa-security-reviewer):** Freigabe mit Auflagen, CSP und CSRF ohne Befund. Alle Befunde zur Überwachung behoben: H1 falsche Entwarnung bei
+  Ausfall der ganzen App oder gescheiterter Prüfung; H2 Dienst startete ohne Ordner `mandanten/` nicht; M1 volle Platte; M2 hängende App bei vielen
+  Kunden; M3 Fehlalarm bei einem Aussetzer des Postfachs; M4 aufgegebene Mails galten als in Ordnung; M5 unerwartete Fehler; N1 Betrieb ohne
+  bedienten Kunden. Kein zweiter QA-Durchgang.
+- **Nicht geprüft:** echter Server mit systemd und Timer, echter Mailversand, Safari/Firefox, Windows (CI).
+
+---
+
 ## Großpaket B – P8c-05, P8c-06, Zwei-Faktor-Anmeldung: Zustimmung, Hinweise, 2FA (28.12.2026) · Status: REVIEW
 
 - **Auftrag:** Betreiber: „Ja, starte mit Großpaket B“ (einschließlich der Zwei-Faktor-Anmeldung aus Phase 8d). Zweig vom Integrationszweig (nach PR #78).

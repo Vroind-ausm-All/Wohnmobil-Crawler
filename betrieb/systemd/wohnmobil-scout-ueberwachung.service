@@ -18,5 +18,10 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/opt/wohnmobil-scout/daten /opt/wohnmobil-scout/mandanten /opt/wohnmobil-scout/ausgabe
+# „-“: den Ordner gibt es nur mit mehreren Mandanten
+ReadWritePaths=/opt/wohnmobil-scout/daten -/opt/wohnmobil-scout/mandanten /opt/wohnmobil-scout/ausgabe
+# Ausweichort für den Stand bei voller Platte, bleibt zwischen den Läufen erhalten
+RuntimeDirectory=wohnmobil-scout-ueberwachung
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
 UMask=0077

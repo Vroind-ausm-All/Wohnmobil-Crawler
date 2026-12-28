@@ -142,9 +142,8 @@ def test_nur_portal_wege(portal):
 
 def test_team_formular_unveraendert(cfg, db):
     from tests.daten import BASIS
-    from jinja2 import Environment, FileSystemLoader
-    env = Environment(loader=FileSystemLoader(str(BASIS / "vorlagen")), autoescape=True)
-    html = env.get_template("verkaufen.html").render(firma="F", token="abc", arten=["Alkoven"], maengel={}, kanaele={"telefon": "Telefon"},
+    from wmscout.web.sicherheit import vorlagen_umgebung
+    html = vorlagen_umgebung(BASIS).get_template("verkaufen.html").render(firma="F", token="abc", arten=["Alkoven"], maengel={}, kanaele={"telefon": "Telefon"},
                                                      status={}, ich={"id": 1}, team=True)
     assert 'href="/anfragen"' in html and 'name="kanal"' in html and 'name="feld_leer"' not in html and "PORTAL = false" in html
 

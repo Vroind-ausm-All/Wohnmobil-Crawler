@@ -4,6 +4,22 @@ Nur tatsächlich ausgeführte Prüfungen. Nicht Ausgeführtes steht unter „nic
 
 ---
 
+## Großpaket C – Phase 8d: CSP, CSRF je Anmeldung, Überwachung (28.12.2026) · REVIEW
+
+| Prüfung | Ergebnis |
+|---|---|
+| Vollsuite (Linux, Python 3.13), nach den QA-Korrekturen, in drei parallelen Teilen | 3211 passed (1029 + 874 + 1308) |
+| `tests/test_csp.py`, `tests/test_ueberwachung.py` (Kennzeichen je Seite, Token je Anmeldung, Dienste gegen echte Server, Alarm/Erinnerung/Entwarnung, volle Platte, hängende App) | bestanden (in Vollsuite) |
+| Chromium: alle Seiten von Team-App, Handy-App, Portal, Registrierung und Betreiber-Verwaltung | 0 Verstöße gegen die CSP; Drucken in Protokoll, Entwurf und Vertrag geht |
+| Chromium: eingeschleustes `onerror=`, `javascript:` und `<script>` | alle drei blockiert |
+| `tests/browser/haendler.cjs`, `dateiimport-race.cjs` (lokal) | bestanden |
+| `ruff check .` | grün |
+| QA-Review (qa-security-reviewer) | Freigabe mit Auflagen; H1, H2, M1–M5, N1 behoben; Korrekturen nicht erneut durch QA geprüft |
+| systemd-Dienst und Timer, echter SMTP-Versand, Safari/Firefox | **nicht geprüft** (SMTP und systemd in Tests nachgebildet) |
+| Windows | **nicht geprüft** (CI nach dem Push) |
+
+---
+
 ## Großpaket B – P8c-05, P8c-06, Zwei-Faktor-Anmeldung (28.12.2026) · REVIEW
 
 | Prüfung | Ergebnis |

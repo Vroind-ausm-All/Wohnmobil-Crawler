@@ -84,7 +84,8 @@ Tests mit Fake-IMAP gehen ohne Domain. P8a-03 hängt am Pilotkunden und den Bedi
 
 ## Nicht in 8a–8c (später, 8d)
 
-Zwei-Faktor-Anmeldung für Inhaber (vorgezogen, erledigt mit Großpaket B, ADR-081), CSP ohne `unsafe-inline`, CSRF-Token je Sitzung, externer Penetrationstest, Überwachung mit Alarm,
+Zwei-Faktor-Anmeldung für Inhaber (vorgezogen, erledigt mit Großpaket B, ADR-081), CSP ohne `unsafe-inline` für Skripte,
+CSRF-Token je Sitzung und Überwachung mit Alarm (vorgezogen, Großpaket C, ADR-082), externer Penetrationstest,
 Staging-Umgebung, gesteuerte Updates aller Mandanten, P7-04b. **Vor dem ersten zahlenden Fremdkunden** sollten 2FA für Inhaber und der
 Penetrationstest erledigt sein.
 

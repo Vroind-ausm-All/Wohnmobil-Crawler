@@ -6,6 +6,9 @@ GRENZE: SMTP und systemd sind nachgebildet; Zustellung beim Mailanbieter und Tim
 from __future__ import annotations
 
 import os
+import shutil
+import smtplib
+import socket
 import subprocess
 import time
 from types import SimpleNamespace
@@ -15,7 +18,7 @@ import pytest
 from tests.daten import BASIS
 from tests.test_betrieb import anmelden, app, grund, srv, uhr  # noqa: F401 – Fixtures
 from tests.test_cli import _scout
-from tests.test_kontomail import AN, LINK, FakeSmtp
+from tests.test_kontomail import AN, LINK, WERTE, FakeSmtp
 from tests.test_portal import rufe
 from tests.test_registrierung import pcfg  # noqa: F401 – Fixture
 from tests.test_serverbetrieb import _abschnitte
@@ -61,6 +64,9 @@ def test_dienste(app, ucfg, tmp_path):
     with p.db(schreiben=True) as con:
         p.aendern(con, "firma-a", status=GELOESCHT)
     assert u.pruefe_dienste(ucfg, tmp_path) == {}
+    with p.db(schreiben=True) as con:
+        p.aendern(con, "firma-b", status=GELOESCHT)
+    assert u.pruefe_dienste(ucfg, tmp_path) == {} and u.pruefe_sicherungen(ucfg, tmp_path, 30, time.time() + 9e6) == {}      # QA N1: kein Kunde bedient
     app.shutdown()
     app.server_close()
     ucfg["portal"]["aktiv"], ucfg["portal"]["port"] = True, app.server_address[1]
@@ -86,7 +92,7 @@ def test_speicherplatz_und_mails(ucfg, tmp_path):
     kontomail.Warteschlange(tmp_path).einreihen("test", "eva@example.org", {}, jetzt=T0)
     assert u.pruefe_mails(ucfg, tmp_path, T0 + 600) == {}
     text = u.pruefe_mails(ucfg, tmp_path, T0 + 3700)["mails"]
-    assert "1 Mail seit" in text and "eva" not in text
+    assert "1 Mail nicht zugestellt" in text and "eva" not in text
     assert u.pruefe_mails({**ucfg, "konto_mails": {}}, tmp_path, T0 + 3700) == {}
 
 
@@ -104,9 +110,9 @@ def test_systemd(monkeypatch):
 
 def test_eine_gescheiterte_pruefung_haelt_die_anderen_nicht_auf(ucfg, tmp_path, monkeypatch):
     def kaputt(*a):
-        raise OSError("/geheimer/pfad")
+        raise AttributeError("/geheimer/pfad")                                                           # QA M5: auch Unerwartetes
     monkeypatch.setattr(u, "pruefe_speicherplatz", kaputt)
-    assert u.pruefe(ucfg, tmp_path) == {"pruefung:Speicherplatz": "Prüfung „Speicherplatz“ nicht möglich (OSError)"}
+    assert u.pruefe(ucfg, tmp_path) == {"pruefung:Speicherplatz": "Prüfung „Speicherplatz“ nicht möglich (AttributeError)"}
 
 
 # ---------------------------------------------------------------- Melden
@@ -135,6 +141,83 @@ def test_alarm_geht_nicht_verloren(ucfg, tmp_path):
     u.melde(ucfg, tmp_path, {}, T0 + 900, kaputt)
     assert u.melde(ucfg, tmp_path, {}, T0 + 1200, gut)["mail"] and "Entwarnung" in gut.mails[1][0]
     assert u.anzeige(tmp_path, T0 + 1200) == {"zeit": u._zeit(T0 + 1200), "veraltet": False, "mailfehler": False, "stoerungen": []}
+
+
+@pytest.mark.parametrize("gemeldet, jetzt_gestoert", [
+    ("dienst:app:firma-a", "dienst:app"), ("dienst:portal", "pruefung:Dienste"), ("sicherung:firma-a", "pruefung:Sicherungen"),
+    ("sicherung", "pruefung:Sicherungen"), ("unit:x.service", "systemd"), ("mails", "pruefung:Mails"), ("speicherplatz", "pruefung:Speicherplatz")])
+def test_keine_entwarnung_ohne_aussage(ucfg, tmp_path, gemeldet, jetzt_gestoert):
+    """QA H1"""
+    post = Post()
+    for i in range(2):
+        u.melde(ucfg, tmp_path, {gemeldet: "A"}, T0 + i * 300, post)
+    assert not u.melde(ucfg, tmp_path, {jetzt_gestoert: "B"}, T0 + 600, post)["mail"]
+    assert u.melde(ucfg, tmp_path, {jetzt_gestoert: "B"}, T0 + 900, post)["mail"] and "Wieder in Ordnung" not in post.mails[1][1]
+    assert u.melde(ucfg, tmp_path, {}, T0 + 1200, post)["mail"] and "Entwarnung" in post.mails[2][0] and "- A" in post.mails[2][1]
+
+
+def test_keine_entwarnung_bei_frischer_stoerung(ucfg, tmp_path):
+    post = Post()
+    for i in range(2):
+        u.melde(ucfg, tmp_path, {"mails": "A"}, T0 + i * 300, post)
+    u.melde(ucfg, tmp_path, {"speicherplatz": "B"}, T0 + 600, post)
+    assert "Entwarnung" not in post.mails[1][0] and "Gerade aufgetreten:\n- B" in post.mails[1][1] and "Wieder in Ordnung:\n- A" in post.mails[1][1]
+
+
+def test_volle_platte(ucfg, tmp_path, monkeypatch):
+    """QA M1: Der Stand weicht nach RUNTIME_DIRECTORY aus – genau ein Alarm; ohne Ausweichort endet der Lauf mit Fehler."""
+    echt, post, s = u.Path.write_text, Post(), {"speicherplatz": "voll"}
+
+    def voll(self, *a, **k):
+        if self.parent.name == "daten":
+            raise OSError(28, "No space left on device")
+        return echt(self, *a, **k)
+    monkeypatch.setattr(u.Path, "write_text", voll)
+    with pytest.raises(OSError):
+        u.melde(ucfg, tmp_path, s, T0, post)
+    monkeypatch.setenv("RUNTIME_DIRECTORY", str(tmp_path / "run"))
+    assert [u.melde(ucfg, tmp_path, s, T0 + i * 300, post)["mail"] for i in range(5)] == [False, True, False, False, False]
+    monkeypatch.setattr(u.Path, "write_text", echt)
+    assert u.melde(ucfg, tmp_path, {}, T0 + 1800, post)["mail"] and u._lies(tmp_path / "daten" / u.DATEI)["stoerungen"] == {}
+
+
+def test_haengende_app_bei_vielen_kunden(ucfg, tmp_path, monkeypatch):
+    """QA M2: Verbindungen werden angenommen, aber nie beantwortet."""
+    s = socket.create_server(("127.0.0.1", 0), backlog=64)
+    ucfg["app"]["port"] = s.getsockname()[1]
+    monkeypatch.setattr(u, "ZEITGRENZE", 0.5)
+    monkeypatch.setattr(u, "_kunden", lambda c, b: (True, {f"k{i}": {} for i in range(40)}))
+    monkeypatch.setattr(u.Plattform, "hostnamen", lambda self: {f"k{i}": [f"k{i}.test"] for i in range(40)})
+    beginn = time.monotonic()
+    assert u.pruefe_dienste(ucfg, tmp_path) == {"dienst:app": "Team-App: keine Antwort (TimeoutError)"} and time.monotonic() - beginn < 5
+    s.close()
+
+
+def test_einzelner_aussetzer_des_postfachs(ucfg, tmp_path):
+    """QA M3"""
+    post, s = Post(), {"unit:wohnmobil-scout-eingang.service": "x"}
+    assert [u.melde(ucfg, tmp_path, s, T0 + i * 300, post)["mail"] for i in range(4)] == [False, False, False, True]
+
+
+def test_kaputter_mailversand_bleibt_sichtbar(ucfg, tmp_path):
+    """QA M4: auch nach dem letzten Versuch, bis wieder eine Mail hinausgeht; ein unbekannter Empfänger zählt nicht."""
+    shutil.copytree(BASIS / "vorlagen", tmp_path / "vorlagen", dirs_exist_ok=True)
+    w, e, t = kontomail.Warteschlange(tmp_path), kontomail.einstellungen(ucfg), [T0]
+
+    def lauf(*fehler):
+        kontomail.lauf(e, w, lambda _: FakeSmtp(*fehler), uhr=lambda: t[0])
+    w.einreihen("einladung", "eva@example.org", WERTE, jetzt=T0)
+    for _ in range(8):
+        lauf(smtplib.SMTPServerDisconnected("weg"))
+        t[0] += 4 * 3600
+    assert w.uebersicht()["anzahl"] == {"fehlgeschlagen": 1} and "mails" in u.pruefe_mails(ucfg, tmp_path, t[0] - 8 * 3600)
+    w.einreihen("test", "eva@example.org", {}, jetzt=t[0])
+    lauf()
+    assert u.pruefe_mails(ucfg, tmp_path, t[0]) == {}
+    w.einreihen("test", "falsch@example.org", {}, jetzt=t[0] + 1)
+    t[0] += 2
+    lauf(smtplib.SMTPRecipientsRefused({"falsch@example.org": (550, b"unbekannt")}))
+    assert w.uebersicht()["anzahl"]["fehlgeschlagen"] == 2 and u.pruefe_mails(ucfg, tmp_path, t[0]) == {}
 
 
 @pytest.mark.parametrize("inhalt", ["", "[]", '{"zeit": 1}', '{"zeit": 1, "mailfehler": false, "stoerungen": {"x": 3}}'])
@@ -189,5 +272,6 @@ def test_dienst_und_timer():
     d = _abschnitte((ordner / "wohnmobil-scout-ueberwachung.service").read_text(encoding="utf-8"))["Service"]
     assert d["ExecStart"] == ["/opt/wohnmobil-scout/.venv/bin/python scout.py ueberwachung --melden"] and d["Type"] == ["oneshot"]
     assert d["User"] == ["scout"] and d["ProtectSystem"] == ["strict"] and d["UMask"] == ["0077"]
+    assert "-/opt/wohnmobil-scout/mandanten" in d["ReadWritePaths"][0].split() and d["RuntimeDirectoryPreserve"] == ["yes"]     # QA H2, M1
     text = (ordner / "wohnmobil-scout-ueberwachung.timer").read_text(encoding="utf-8")
     assert "NICHT automatisch aktiv" in text and _abschnitte(text)["Install"]["WantedBy"] == ["timers.target"]

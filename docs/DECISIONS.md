@@ -1862,3 +1862,21 @@ Format: Kontext · Entscheidung · Alternativen · Folgen. Status: **gilt**, **v
   8. **Die Hinweise stehen in einer Vorlage** (`vorlagen/hinweise.html`), für die Handy-App mit gleichem Wortlaut in `mobil.js`.
 * **Folgen / offen:** Kunden erhalten zu neuen Fassungen keine Mail; die Mitteilung in Textform (AGB § 11) verschickt der Betreiber. Eine Pflicht
   zur Zwei-Faktor-Anmeldung gibt es nicht. Die Betreiber-Verwaltung hat weiterhin nur ein Passwort und bleibt auf Tailscale beschränkt.
+
+## ADR-082 – Skripte nur mit Kennzeichen, Schutz-Token je Anmeldung, Überwachung mit Alarm · angenommen (28.12.2026)
+
+* **Kontext:** Phase 8d; offene Punkte aus der Sicherheitsprüfung G0 (ADR-030): CSP mit `'unsafe-inline'`, ein CSRF-Token je Serverstart, keine
+  Alarme bei Störungen.
+* **Entscheidung:**
+  1. **Ein Einmal-Kennzeichen (Nonce) je Seite** für alle Skripte und Style-Elemente, eingetragen in den Vorlagen, nie nachträglich im fertigen
+     HTML: So bekäme eingeschleuster Text sonst selbst ein Kennzeichen. Eingeschleuste Skripte, `onclick=` und `javascript:` laufen nicht mehr.
+     JSON und Dateien tragen `script-src 'none'`.
+  2. **`style="…"`-Attribute bleiben erlaubt.** Sie führen kein Skript aus; rund 50 Stellen umzubauen brächte wenig.
+  3. **CSRF-Token je Anmeldung, abgeleitet aus dem Sitzungs-Cookie** (HMAC-SHA256). Nichts zu speichern, und ein Neustart des Servers entwertet
+     offene Seiten nicht mehr. Ohne angelegte Nutzer (nur derselbe Rechner) gilt weiter ein Token je Serverstart.
+  4. **Überwachung als kurzer Lauf eines Timers**, kein Dauerprozess. Alarm ab dem zweiten Lauf in Folge, tägliche Erinnerung, Entwarnung.
+     Der Versand geht direkt über SMTP, weil die Warteschlange in der App läuft, die gerade ausgefallen sein kann. Scheitert er, gilt nichts
+     als gemeldet; der nächste Lauf versucht es erneut.
+  5. **Alarme nennen nur Dienst, Kennung und Zahlen**, keine Personendaten.
+* **Folgen / offen:** Timer und Empfänger sind ab Werk aus (Regel 13). Den Ausfall des ganzen Servers bemerkt nur ein externer Dienst; Auswahl
+  beim Betreiber. Der externe Penetrationstest steht weiter aus und wird durch diese Maßnahmen nicht ersetzt.
