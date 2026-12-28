@@ -17,7 +17,7 @@ NODE = shutil.which("node")
 
 
 def _skript(html: str) -> str:
-    return re.findall(r"<script>(.*?)</script>", html, re.S)[-1]
+    return re.findall(r'<script nonce="[^"]*">(.*?)</script>', html, re.S)[-1]
 
 
 def _js_ok(html: str, tmp_path):

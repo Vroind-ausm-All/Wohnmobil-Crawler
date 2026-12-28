@@ -8,7 +8,7 @@
 <link rel="icon" href="/static/icon-192.png">
 <title>{{ titel }} – Wohnmobil-Scout</title>
 <link rel="stylesheet" href="/static/mobil.css">
-<style>main{max-width:640px;margin:0 auto;padding:16px} body{padding-bottom:16px} .klein{font-size:13px} form label{display:block;margin:12px 0}
+<style nonce="{{ csp_nonce() }}">main{max-width:640px;margin:0 auto;padding:16px} body{padding-bottom:16px} .klein{font-size:13px} form label{display:block;margin:12px 0}
 .haken{display:flex!important;gap:8px;align-items:flex-start;font-weight:400} .haken input{width:auto;margin-top:4px} .pruef{position:absolute;left:-9999px}
 .text p{white-space:pre-wrap;overflow-wrap:anywhere} dt{font-weight:600;margin-top:8px}</style>
 </head>
@@ -19,7 +19,7 @@
   <span>{{ impressum.name }}</span><a href="/registrieren">Registrieren</a><a href="/agb">AGB</a><a href="/av-vertrag">AV-Vertrag</a><a href="/datenschutz">Datenschutz</a><a href="/impressum">Impressum</a>
 </footer>
 </main>
-<script>
+<script nonce="{{ csp_nonce() }}">
 function senden(url, d){
   return fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(d)})
     .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(x){ if(!r.ok) throw new Error(x.fehler || ('Fehler ' + r.status)); return x; }); });

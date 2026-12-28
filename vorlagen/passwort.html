@@ -28,7 +28,7 @@
   <p id="fertig" role="status"></p>
   <p><a href="/login">Zur Anmeldung</a></p>
 </main>
-<script>
+<script nonce="{{ csp_nonce() }}">
 (function(){
   // Der Einmal-Code steht nach dem „#“ im Link: Er wird nie als Adresse an den Server geschickt (nicht im Protokoll, nicht im Verlauf)
   var code = '', $ = function(id){ return document.getElementById(id); }, anfordern = $('anfordern'), setzen = $('setzen');

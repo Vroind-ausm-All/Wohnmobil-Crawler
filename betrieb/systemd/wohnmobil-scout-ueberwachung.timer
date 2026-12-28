@@ -1,0 +1,12 @@
+# Alle 5 Minuten prüfen, Alarm ab dem zweiten Lauf in Folge (Phase 8d). Vorbereitet, NICHT automatisch aktiv:
+# nach Freigabe durch den Betreiber: systemctl enable --now wohnmobil-scout-ueberwachung.timer
+[Unit]
+Description=Wohnmobil-Scout Überwachung alle 5 Minuten
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=5min
+RandomizedDelaySec=30s
+
+[Install]
+WantedBy=timers.target

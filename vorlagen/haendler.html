@@ -7,7 +7,7 @@
 <link rel="icon" href="/static/icon-192.png">
 <title>Händlerportal – {{ firma }}</title>
 <link rel="stylesheet" href="/static/mobil.css">
-<style>
+<style nonce="{{ csp_nonce() }}">
 main{max-width:1000px;margin:0 auto;padding:16px}
 nav.oben{display:flex;gap:12px;justify-content:flex-end;font-size:14px}
 .raster{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
@@ -31,9 +31,9 @@ nav.oben{display:flex;gap:12px;justify-content:flex-end;font-size:14px}
   <div id="liste" class="raster"><p class="leise">Lade …</p></div>
   <div id="beendet"></div>
 </main>
-<script src="/static/kalkulation.js"></script>
-<script src="/static/live.js"></script>
-<script>
+<script nonce="{{ csp_nonce() }}" src="/static/kalkulation.js"></script>
+<script nonce="{{ csp_nonce() }}" src="/static/live.js"></script>
+<script nonce="{{ csp_nonce() }}">
 var TOKEN = {{ token | tojson }}, HAENDLER = {{ 'true' if haendler else 'false' }};
 (function(){
   function esc(s){ return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }

@@ -18,9 +18,8 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlparse
 
-from jinja2 import Environment, FileSystemLoader
 
-from .. import betrieb
+from .. import betrieb, ueberwachung
 from .. import registrierung as reg
 from ..mandanten import MandantenFehler
 from ..migrationen import MigrationsFehler
@@ -28,7 +27,7 @@ from ..lebenszyklus import AKTIONEN, Lebenszyklus
 from ..plattform import Plattform, StatusKonflikt
 from .api import STATIC, Antwort
 from .portal import STATISCH, PortalAnfrage
-from .sicherheit import LoginBremse
+from .sicherheit import LoginBremse, vorlagen_umgebung
 
 log = logging.getLogger("scout.betrieb")
 
@@ -47,7 +46,7 @@ class BetriebKontext:
         self.zugaenge, self.bremse = betrieb.Zugaenge(self.plattform), LoginBremse(uhr=uhr)
         self.sitzungen: dict[str, dict] = {}
         self.sperre, self.aktion = threading.Lock(), threading.Lock()                   # Sitzungen bzw. eine Aktion nach der anderen
-        self.env = Environment(loader=FileSystemLoader(str(basis / "vorlagen")), autoescape=True)
+        self.basis, self.env = basis, vorlagen_umgebung(basis)
 
     def hosts(self, port: int) -> set[str]:
         return {f"127.0.0.1:{port}", f"localhost:{port}"} | ({urlparse(self.e["oeffentliche_url"]).netloc} if self.e["oeffentliche_url"] else set())
@@ -121,7 +120,7 @@ class BetriebAnfrage(PortalAnfrage):
             a["tage"] = (heute - datetime.fromisoformat(a["bestaetigt"]).date()).days if a["bestaetigt"] else None
         return self.html(k.env.get_template("betrieb.html").render(
             name=s["name"], csrf=s["csrf"], kunden=betrieb.uebersicht(k.leben), tarife=k.leben.tarife["liste"], heute=heute.isoformat(),
-            zaehler=betrieb.ZAEHLER, protokoll=k.plattform.protokoll(50),
+            zaehler=betrieb.ZAEHLER, ueberwachung=ueberwachung.anzeige(k.basis), protokoll=k.plattform.protokoll(50),
             antraege=[a for a in antraege if a["status"] == reg.BESTAETIGT], unbestaetigt=sum(a["status"] == reg.UNBESTAETIGT for a in antraege),
             erinnern=ERINNERN_TAGE, monat=f"{heute:%m/%Y}"))
 

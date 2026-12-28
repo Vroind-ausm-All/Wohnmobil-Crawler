@@ -16,7 +16,6 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from jinja2 import Environment, FileSystemLoader
 
 from .. import kontomail
 from .. import registrierung as reg
@@ -24,6 +23,7 @@ from ..registrierung import absaetze
 from ..mandanten import MandantenFehler
 from .api import STATIC, Antwort
 from .portal import STATISCH, Bremse, PortalAnfrage, Signierer
+from .sicherheit import vorlagen_umgebung
 
 log = logging.getLogger("scout.registrierung")
 
@@ -47,7 +47,7 @@ class PlattformKontext:
         self.ip_abrufe = Bremse(self.p["abrufe_je_ip_minute"], 60)
         self.ip_sendungen = Bremse(self.p["sendungen_je_ip_minute"], 60)
         self.stuendlich = Bremse(1, 3600, uhr)
-        self.env = Environment(loader=FileSystemLoader(str(basis / "vorlagen")), autoescape=True)
+        self.env = vorlagen_umgebung(basis)
 
     def paar(self, ip: str, email: str) -> str:
         """Schlüssel für ``ip_und_adresse`` – nur als Hash im Speicher, weil er einen Tag lang gilt."""

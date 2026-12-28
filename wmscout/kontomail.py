@@ -247,6 +247,18 @@ class Warteschlange:
                         (status, jetzt, fehler, m["id"], IN_ARBEIT, m["versuche"]))
         return status
 
+    def unzugestellt(self, jetzt: float, wartezeit: float) -> int:
+        """Für die Überwachung: Mails, die länger als ``wartezeit`` hängen oder in 24 h aufgegeben wurden, ohne dass seither eine hinausging.
+        Lehnt ein Server nur Empfänger oder Inhalt endgültig ab, ist der Versand selbst in Ordnung."""
+        if not self.pfad.exists():
+            return 0
+        with self._db() as con:
+            return con.execute(
+                "SELECT COUNT(*) FROM konto_mails WHERE (erledigt IS NULL AND erstellt<?) OR (status IN (?, ?) AND fehler IS NOT NULL AND erledigt>? "
+                "AND fehler NOT GLOB 'SMTPRecipientsRefused 5*' AND fehler NOT GLOB 'SMTPDataError 5*' "
+                "AND erledigt>COALESCE((SELECT MAX(erledigt) FROM konto_mails WHERE status=?), 0))",
+                (jetzt - wartezeit, FEHLGESCHLAGEN, VERFALLEN, jetzt - 86400, GESENDET)).fetchone()[0]
+
     def uebersicht(self) -> dict:
         """Anzahlen je Status und die letzten Fehler – ohne Adressen und Inhalte."""
         if not self.pfad.exists():

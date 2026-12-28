@@ -7,7 +7,7 @@
 <link rel="icon" href="/static/icon-192.png">
 <title>Zugänge – {{ firma }}</title>
 <link rel="stylesheet" href="/static/mobil.css">
-<style>
+<style nonce="{{ csp_nonce() }}">
 main{max-width:900px;margin:0 auto;padding:16px}
 nav.oben{display:flex;gap:12px;justify-content:flex-end;font-size:14px;flex-wrap:wrap}
 .reihe label{flex:1 1 200px}
@@ -51,7 +51,7 @@ table{border-collapse:collapse;width:100%;font-size:14px} td,th{border-bottom:1p
     der Verbindungstest prüft nur den Zugang (eine Anfrage, nichts wird gespeichert).</p>
   <div id="plattformen"><p class="leise">Lade …</p></div>
 </main>
-<script>
+<script nonce="{{ csp_nonce() }}">
 (function(){
   var TOKEN = {{ token|tojson }};
   function esc(s){ return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }

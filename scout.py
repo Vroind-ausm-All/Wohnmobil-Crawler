@@ -559,6 +559,28 @@ def cmd_betrieb(cfg, args):
         sys.exit(f"Port belegt oder nicht verfügbar: {e}")
 
 
+def cmd_ueberwachung(cfg, args):
+    """Überwachung (Phase 8d): Zustand anzeigen; ``--melden`` für den Timer, ``--testmail`` prüft den Weg der Alarme."""
+    from wmscout import ueberwachung
+    try:
+        if args.testmail:
+            ueberwachung.sende(cfg, "Wohnmobil-Scout – Testalarm", "Dies ist ein Test: Alarme der Überwachung kommen an dieser Adresse an.\n")
+            return print("Testalarm übergeben – bitte den Eingang prüfen (auch im Spam-Ordner)")
+        stoerungen = ueberwachung.pruefe(cfg, BASIS)
+        erg = ueberwachung.melde(cfg, BASIS, stoerungen) if args.melden else None
+    except (OSError, smtplib.SMTPException, UnicodeError, ValueError) as e:
+        sys.exit(f"Überwachung: {e if isinstance(e, ueberwachung.UeberwachungFehler) else kontomail._einordnen(e)[0]}")
+    for text in stoerungen.values():
+        print(f"STÖRUNG  {text}")
+    print(f"Überwachung: {len(stoerungen)} Störung(en)" if stoerungen else "Überwachung: alles in Ordnung")
+    if erg is None:
+        return sys.exit(1) if stoerungen else None
+    if erg["mail"]:
+        print("Mail an den Betreiber gesendet")
+    if erg["mailfehler"]:                                        # nur dann „fehlgeschlagen“ in systemd: Störungen selbst sind gemeldet
+        sys.exit(f"Alarm nicht versendet: {erg['mailfehler']}")
+
+
 def cmd_eingang(cfg, args):
     """Gemeinsames Plattform-Postfach (P8a-01): Eingangsadresse je Mandant anzeigen bzw. neu erzeugen, Mails abholen und zustellen."""
     import imaplib
@@ -1135,6 +1157,9 @@ def main():
     bt.add_argument("--ende", help="nur kuendigen: letzter Vertragstag JJJJ-MM-TT (Standard: heute plus Kündigungsfrist)")
     bt.add_argument("--bestaetigt", action="store_true", help="nur loeschen: alle Daten des Kunden endgültig löschen")
     bt.add_argument("--unterlagen-uebergeben", action="store_true", help="nur loeschen: Kaufunterlagen sind übergeben (Kunde mit Ankäufen, aber ohne Export)")
+    uw = sub.add_parser("ueberwachung", help="prüfen: Dienste, Sicherungen, Speicherplatz, Mailversand; mit --melden Alarm per Mail")
+    uw.add_argument("--melden", action="store_true", help="für den Timer: Störungen und Entwarnung per Mail an den Betreiber")
+    uw.add_argument("--testmail", action="store_true", help="nur einen Testalarm senden")
     rg = sub.add_parser("registrierung", help="Registrierungen neuer Kunden ansehen, freischalten, ablehnen")
     rg.add_argument("aktion", choices=["liste", "freigeben", "ablehnen"])
     rg.add_argument("nr", nargs="?", type=int)
@@ -1177,7 +1202,7 @@ def main():
 
     cfg = lade_config(args.config)
     try:
-        if (args.cmd in ("mandant", "eingang", "kontomail", "plattform", "registrierung", "betrieb") or (args.cmd == "app" and args.mandanten)
+        if (args.cmd in ("mandant", "eingang", "kontomail", "plattform", "registrierung", "betrieb", "ueberwachung") or (args.cmd == "app" and args.mandanten)
                 or (args.cmd in ("datenschutz", "sichern") and args.alle_mandanten)):
             logging_einrichten(cfg)
             if args.cmd == "mandant":
@@ -1186,6 +1211,8 @@ def main():
                 return cmd_plattform(cfg, args)
             if args.cmd == "betrieb":
                 return cmd_betrieb(cfg, args)
+            if args.cmd == "ueberwachung":
+                return cmd_ueberwachung(cfg, args)
             if args.cmd == "registrierung":
                 return cmd_registrierung(cfg, args)
             if args.cmd == "eingang":

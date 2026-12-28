@@ -12,6 +12,7 @@ import base64
 import binascii
 import copy
 import hashlib
+import hmac
 import json
 import logging
 import mimetypes
@@ -25,7 +26,7 @@ from http.cookies import SimpleCookie
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlparse
 
-from jinja2 import Environment, FileSystemLoader, TemplateError
+from jinja2 import TemplateError
 
 from ..ausgabe import render_html
 from .. import verkauf as vk
@@ -46,7 +47,7 @@ from ..zwei_faktor import ZweiFaktor
 from ..registrierung import absaetze
 from ..team import hash_passwort, pruefe_passwort
 from .live import Ereignisse, art_fuer, sse_block
-from .sicherheit import SICHERHEITS_KOPF, LoginBremse
+from .sicherheit import SICHERHEITS_KOPF, LoginBremse, csrf_token, seiten_kopf, vorlagen_umgebung
 from ..ankauf import DOKUMENTARTEN, AnkaufFehler, AnkaufSpeicher
 from ..ankauf import STATUS as ANKAUF_STATUS
 from ..bewertung.ergebnis import KOSTENARTEN
@@ -113,7 +114,7 @@ TEXT_IMPORT_ROLLEN = ("inhaber", "mitarbeiter")     # Import per Adresse + Text:
 
 # Maschinenlesbarer Grund einer Ablehnung (Feld ``grund`` in der JSON-Antwort), damit Oberflächen z. B. ein fehlendes CSRF-Token
 # (neu laden, wiederholen) von einer fachlichen Ablehnung (nicht wiederholen) unterscheiden:
-#   csrf      403  Token fehlt/veraltet (Server neu gestartet) – Token neu holen und einmal wiederholen ist sinnvoll
+#   csrf      403  Token fehlt/veraltet (inzwischen neu angemeldet) – Token neu holen und einmal wiederholen ist sinnvoll
 #   recht     403  fachlich nicht erlaubt (Erzwingen/Zuweisen nur Inhaber, fremde Besichtigung, fremdes Inserat abgeben)
 #   zugriff   403  Hostname/Zugang nicht freigegeben
 #   konflikt  409  Zustand passt nicht (Kollege hält das Inserat bzw. eine Dublette, Besichtigung abgeschlossen, Suchlauf läuft)
@@ -196,7 +197,7 @@ class Kontext:
         self.konto = None                                   # Vertrag im Mandantenbetrieb (``KundenKonto``, P8c-01/02)
         self.zustimmung = None                              # neue Fassungen von AGB/AV-Vertrag (``Zustimmung``, P8c-05)
         self.export_laeuft = threading.Lock()
-        self.env = Environment(loader=FileSystemLoader(str(basis / "vorlagen")), autoescape=True)
+        self.env = vorlagen_umgebung(basis)
         self.env.filters["euro"] = euro
         self.env.filters["tsd"] = tsd
         self.env.filters["stunden"] = stunden_text
@@ -438,10 +439,15 @@ class Anfrage:
                     "application/json; charset=utf-8", kopf)
 
     def html(self, text: str, status: int = 200):
-        self.senden(status, text.encode("utf-8"), "text/html; charset=utf-8")
+        self.senden(status, text.encode("utf-8"), "text/html; charset=utf-8", seiten_kopf())
 
     def weiterleiten(self, ziel: str):
         self.senden(303, b"", "text/plain", {"Location": ziel})
+
+    @property
+    def csrf(self) -> str:
+        """Token für ändernde Anfragen: je Anmeldung (ADR-082); ohne angelegte Nutzer (nur dieser Rechner) je Serverstart."""
+        return csrf_token(self.sitzung) if self.sitzung and self.team_aktiv else self.k.token
 
     # ----- Zugriff
     def client_ip(self) -> str:
@@ -504,7 +510,7 @@ class Anfrage:
         if self.nutzer.get("rolle") == HAENDLER and not _haendler_erlaubt(self.pfad):
             # Positivliste (ADR-026): Standort-Zugänge sehen nie Ankaufsliste, Team, Besichtigungen oder Kontaktdaten
             raise Antwort(403, "Dieser Bereich ist für Standort-Zugänge nicht freigegeben", grund="recht")
-        if aendernd and self.h.headers.get("X-Scout-Token") != self.k.token:
+        if aendernd and not hmac.compare_digest((self.h.headers.get("X-Scout-Token") or "").encode("utf-8", "replace"), self.csrf.encode()):
             raise Antwort(403, "Zugriff verweigert – Seite bitte neu laden", grund="csrf")
 
     @property
@@ -630,11 +636,11 @@ class Anfrage:
             if not z:
                 return self.weiterleiten(ziel)
             return self.html(k.env.get_template("zustimmung.html").render(
-                firma=k.cfg["anschreiben"]["firma"], token=k.token, ziel=ziel, z=z, texte=[{**t, "absaetze": absaetze(t["inhalt"])} for t in z["texte"]]))
+                firma=k.cfg["anschreiben"]["firma"], token=self.csrf, ziel=ziel, z=z, texte=[{**t, "absaetze": absaetze(t["inhalt"])} for t in z["texte"]]))
         if p == "/zwei-faktor":                            # Phase 8d: zweiter Faktor für den eigenen Zugang
             self.nur_inhaber()
             return self.html(k.env.get_template("zwei_faktor.html").render(
-                firma=k.cfg["anschreiben"]["firma"], token=k.token, team=self.team_aktiv,
+                firma=k.cfg["anschreiben"]["firma"], token=self.csrf, team=self.team_aktiv,
                 stand=k.zwei_faktor.stand(self.nutzer["id"]) if self.team_aktiv else None))
         if p == "/einrichtung":                            # P8b-06: Assistent beim ersten Login
             self.nur_inhaber()
@@ -644,7 +650,7 @@ class Anfrage:
             gruppen = k.firma.uebersicht()
             if p == "/einstellungen":
                 return self.html(k.env.get_template("einstellungen.html").render(
-                    firma=k.cfg["anschreiben"]["firma"], token=k.token, gruppen=gruppen, gespeichert="gespeichert" in self.query,
+                    firma=k.cfg["anschreiben"]["firma"], token=self.csrf, gruppen=gruppen, gespeichert="gespeichert" in self.query,
                     mail_aktiv=bool((k.cfg.get("email") or {}).get("aktiv")), whatsapp_aktiv=k.whatsapp.bereit))
             return self.json(200, {"gruppen": gruppen})
         if p == "/konto":                                  # P8b-08, P8c-01/02: Vertrag, Verbrauch, Export, Auskunft
@@ -656,7 +662,7 @@ class Anfrage:
         if p in ("/zugaenge", "/api/zugaenge"):            # F4: Zugänge einladen, Händlerzugänge der Plattformen – nur der Inhaber
             self.nur_inhaber()
             if p == "/zugaenge":
-                return self.html(k.env.get_template("zugaenge.html").render(firma=k.cfg["anschreiben"]["firma"], token=k.token,
+                return self.html(k.env.get_template("zugaenge.html").render(firma=k.cfg["anschreiben"]["firma"], token=self.csrf,
                                                                             mailversand=k.kontomail.aktiv,
                                                                             rollen={r: ROLLEN[r] for r in ("inhaber", "mitarbeiter")}))
             emails = k.team.emails()
@@ -670,7 +676,7 @@ class Anfrage:
             zeilen = k.zeilen()
             team = self.team_uebersicht() if self.team_aktiv else None
             html, _ = render_html(k.cfg, zeilen, k.basis, fehler=k.suchlauf.stand["fehler"],
-                                  app={"token": k.token, "einrichtung": self.einrichtung_offen(), "gesperrt": self.gesperrt,
+                                  app={"token": self.csrf, "einrichtung": self.einrichtung_offen(), "gesperrt": self.gesperrt,
                                        "konto": self.konto_hinweis()},
                                   team=team,
                                   anfragen=self.offene_anfragen())
@@ -678,7 +684,7 @@ class Anfrage:
         if p == "/m":
             return self.html(k.env.get_template("mobil.html").render(firma=k.cfg["anschreiben"]["firma"]))
         if p == "/api/ich":
-            return self.json(200, {"nutzer": self.ich_mit_kuerzel(), "csrf": k.token, "team": k.team.hat_nutzer(),
+            return self.json(200, {"nutzer": self.ich_mit_kuerzel(), "csrf": self.csrf, "team": k.team.hat_nutzer(),
                                    "einrichtung": bool(self.einrichtung_offen()), "gesperrt": self.gesperrt,
                                    "zustimmung": bool((z := self.offene_zustimmung()) and z["pflicht"]),
                                    "rollen": ROLLEN, "status": STATUS, "besichtigung_status": BESICHTIGUNG_STATUS,
@@ -769,13 +775,13 @@ class Anfrage:
             if isinstance(preis, bool) or not isinstance(preis, (int, float)) or not 0 < preis <= 10_000_000:
                 preis = None
             return self.html(k.env.get_template("vertragsentwurf.html").render(
-                b=b, d=d, v=verkaeufer, f=fahrzeug, preis=preis, firma=k.cfg["anschreiben"], jetzt=datetime.now(), token=k.token,
+                b=b, d=d, v=verkaeufer, f=fahrzeug, preis=preis, firma=k.cfg["anschreiben"], jetzt=datetime.now(), token=self.csrf,
                 bearbeitbar=b["status"] in ("geplant", "laeuft") and self.darf_besichtigung(b)))
         if p in ("/haendler", "/standorte"):
             if p == "/standorte":
                 self.nur_inhaber()
             return self.html(k.env.get_template(p[1:] + ".html").render(
-                firma=k.cfg["anschreiben"]["firma"], token=k.token, ich=self.nutzer, haendler=self.nutzer.get("rolle") == HAENDLER,
+                firma=k.cfg["anschreiben"]["firma"], token=self.csrf, ich=self.nutzer, haendler=self.nutzer.get("rolle") == HAENDLER,
                 standort=k.haendler.standort(self.nutzer.get("standort_id")), standort_status=STANDORT_STATUS,
                 differenzbesteuerung=bool(k.cfg["rechner"]["differenzbesteuerung"])))
         if p == "/api/haendler/fahrzeuge":
@@ -811,7 +817,7 @@ class Anfrage:
             erg = self.eingang_daten()
             if p == "/api/eingang":
                 return self.json(200, erg)
-            return self.html(k.env.get_template("eingang.html").render(firma=k.cfg["anschreiben"]["firma"], token=k.token, m=erg))
+            return self.html(k.env.get_template("eingang.html").render(firma=k.cfg["anschreiben"]["firma"], token=self.csrf, m=erg))
         if p in ("/api/abdeckung", "/abdeckung"):           # Abdeckung und Suchlücken (P4-05): nur lesen, ohne Personendaten
             try:
                 tage = abdeckung.tage_aus((self.query.get("tage") or [""])[0], abdeckung.MAX_TAGE_APP)
@@ -835,7 +841,7 @@ class Anfrage:
                 self.nur_inhaber()
             if p == "/kalibrierung":
                 return self.html(k.env.get_template("kalibrierung.html").render(
-                    firma=k.cfg["anschreiben"]["firma"], token=k.token, arten=kal.ARTEN, min_faelle=kal.MIN_FAELLE))
+                    firma=k.cfg["anschreiben"]["firma"], token=self.csrf, arten=kal.ARTEN, min_faelle=kal.MIN_FAELLE))
             faelle = k.kalibrierung.faelle(k.cfg)
             return self.json(200, {"bericht": kal.bericht(faelle, k.cfg), "faelle": faelle, "manuelle": k.kalibrierung.manuelle(),
                                    "markt": k.kalibrierung.marktbeobachtung(k.cfg)})
@@ -853,7 +859,7 @@ class Anfrage:
                 ausloeser=lp.AUSLOESER, ergebnisse=lp.ERGEBNISSE, datenschutz=ds, inhaber=self.nutzer.get("rolle") == "inhaber"))
         if p == "/ankaeufe":
             return self.html(k.env.get_template("ankaeufe.html").render(
-                firma=k.cfg["anschreiben"]["firma"], token=k.token, ich=self.nutzer, kostenarten=KOSTENARTEN, status=ANKAUF_STATUS,
+                firma=k.cfg["anschreiben"]["firma"], token=self.csrf, ich=self.nutzer, kostenarten=KOSTENARTEN, status=ANKAUF_STATUS,
                 dokumentarten=DOKUMENTARTEN))
         if p == "/api/ankaeufe":
             return self.json(200, k.ankauf.liste())
@@ -910,7 +916,7 @@ class Anfrage:
                                    "nutzer": [n for n in k.team.nutzer_liste(nur_aktive=False, auch_haendler=True) if n["rolle"] == HAENDLER]})
         if p in ("/verkaufen", "/anfragen"):
             return self.html(k.env.get_template(p[1:] + ".html").render(
-                firma=k.cfg["anschreiben"]["firma"], token=k.token, arten=vk.ARTEN, maengel=vk.MAENGEL, kanaele=vk.KANAELE,
+                firma=k.cfg["anschreiben"]["firma"], token=self.csrf, arten=vk.ARTEN, maengel=vk.MAENGEL, kanaele=vk.KANAELE,
                 status=vk.STATUS, ich=self.nutzer, team=self.team_aktiv,
                 differenzbesteuerung=bool(k.cfg["rechner"]["differenzbesteuerung"])))
         if p == "/api/verkaufsanfragen":
@@ -1383,7 +1389,7 @@ class Anfrage:
         erledigt = assistent.erledigt(k.cfg, eingang["adresse"], nutzer)
         alle = {f["schluessel"]: f for g in k.firma.uebersicht() for f in g["felder"]}
         return k.env.get_template("einrichtung.html").render(
-            firma=k.cfg["anschreiben"]["firma"], token=k.token, schritt=schritt, schritte=assistent.SCHRITTE, m=eingang, nutzer=nutzer, rollen=ROLLEN,
+            firma=k.cfg["anschreiben"]["firma"], token=self.csrf, schritt=schritt, schritte=assistent.SCHRITTE, m=eingang, nutzer=nutzer, rollen=ROLLEN,
             felder=[alle[s] for s in assistent.FELDER.get(schritt, ())], mailversand=k.kontomail.aktiv,
             erledigt=erledigt, fehlt=[assistent.SCHRITTE[i] for i in (0, 1) if not erledigt[i]])
 
@@ -1433,7 +1439,7 @@ class Anfrage:
                      "hart": leben.tarife["hart"], "fristen": leben.e, "fruehestens": leben.fruehestes_ende()}
         if k.zustimmung is not None:
             extra |= {"zustimmung": self.offene_zustimmung(), "nachweise": k.zustimmung.nachweise()}
-        return k.env.get_template("konto.html").render(firma=k.cfg["anschreiben"]["firma"], token=k.token, **extra)
+        return k.env.get_template("konto.html").render(firma=k.cfg["anschreiben"]["firma"], token=self.csrf, **extra)
 
     # ----- Zustimmung zu neuen Fassungen (P8c-05, ADR-081)
     def offene_zustimmung(self) -> dict | None:

@@ -110,7 +110,7 @@ def test_anfrage_besichtigung_bis_verkauf(markt, db, tmp_path):
     node = shutil.which("node")
     if node:
         datei = tmp_path / "s.js"
-        datei.write_text(re.findall(r"<script>(.*?)</script>", anna("GET", "/ankaeufe")[1], re.S)[-1], encoding="utf-8")
+        datei.write_text(re.findall(r'<script nonce="[^"]*">(.*?)</script>', anna("GET", "/ankaeufe")[1], re.S)[-1], encoding="utf-8")
         assert subprocess.run([node, "--check", str(datei)], capture_output=True, timeout=60).returncode == 0
 
 

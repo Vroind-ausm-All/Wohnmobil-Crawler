@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Vertragsentwurf – {{ b.basis.fahrzeug }}</title>
-<style>
+<style nonce="{{ csp_nonce() }}">
 body{font:15px/1.5 system-ui,sans-serif;color:#142b26;margin:0;background:#f2f5f4}
 main{max-width:850px;margin:24px auto;background:white;padding:28px;border:1px solid #d4dfda}
 h1{font-size:25px}h2{font-size:18px;border-bottom:1px solid #bccdc4;padding-bottom:5px}
@@ -12,7 +12,7 @@ form{border:1px solid #ccd8d1;padding:16px;margin:20px 0}label{display:block}inp
 @media(max-width:600px){main{margin:0;padding:16px}.felder{grid-template-columns:1fr}}
 @media print{body{background:white}main{border:0;margin:0;padding:0}nav,form{display:none}h2{break-after:avoid}.feld{break-inside:avoid}}
 </style></head><body><main>
-<nav><a href="/m#/besichtigung/{{ b.id }}">Zur Besichtigung</a><button type="button" onclick="window.print()">Drucken / als PDF speichern</button></nav>
+<nav><a href="/m#/besichtigung/{{ b.id }}">Zur Besichtigung</a><button type="button" id="drucken">Drucken / als PDF speichern</button></nav>
 <h1>Vertragsentwurf: {{ b.basis.fahrzeug }}</h1>
 <p>Besichtigung Nr. {{ b.id }} · Stand {{ jetzt.strftime('%d.%m.%Y %H:%M') }}</p>
 <p class="hinweis"><strong>Unverbindlicher Entwurf – Muster ohne Rechtsgewähr.</strong>
@@ -29,7 +29,8 @@ Verkäuferansprache wird durch das Öffnen oder Drucken nicht ausgelöst. Vor Ve
 <label>Vorgesehener Kaufpreis (€)<input name="preis" type="number" min="1" max="10000000" step="1" value="{{ preis if preis is not none else '' }}"></label>
 </div><p><button type="submit">Speichern und Entwurf aktualisieren</button></p><p id="vertragsfehler" role="alert"></p>
 </form>
-<script>
+<script nonce="{{ csp_nonce() }}">
+document.getElementById('drucken').onclick=function(){window.print();};
 (function(){'use strict';var form=document.getElementById('vertragsdaten');form.addEventListener('submit',async function(event){
 event.preventDefault();var fehler=document.getElementById('vertragsfehler'), button=form.querySelector('button');button.disabled=true;fehler.textContent='';
 try{var werte={};['name','anschrift','telefon','email'].forEach(function(f){werte[f]=form.elements[f].value;});

@@ -157,6 +157,20 @@ umsetzbar (siehe Abschnitt 6) – bis dahin gilt nur die Login-Bremse der App; d
 - Protokolle: `journalctl -u wohnmobil-scout-app -u wohnmobil-scout-portal -u wohnmobil-scout-sicherung`, `/var/log/caddy/`. Die Dienste
   schreiben nur ins Systemprotokoll (`SCOUT_PROTOKOLL_NUR_KONSOLE=1` in den Units, P7-04b); `ausgabe/scout.log` gibt es nur beim Start von Hand.
   Aufbewahrung: journald (z. B. `SystemMaxUse=` und `MaxRetentionSec=` in `/etc/systemd/journald.conf`).
+- **Überwachung mit Alarm** (ADR-082): `sudo -u scout .venv/bin/python scout.py ueberwachung` zeigt, ob alle Dienste antworten (mit Mandanten:
+  die App jedes Kunden), ob ein Dienst oder Timer-Lauf fehlgeschlagen ist, wie alt die Sicherungen sind, ob der Speicherplatz reicht und ob
+  Mails hängen. Alarm per Mail einrichten:
+  1. Mailversand aus Abschnitt 12 (`konto_mails`).
+  2. In `config.local.yaml` `ueberwachung → email` eintragen, am besten bei einem **anderen** Mailanbieter als `konto_mails`.
+  3. Testen (die Zugangsdaten kommen aus `/etc/wohnmobil-scout/umgebung`):
+     `systemd-run --pipe --wait -p User=scout -p WorkingDirectory=/opt/wohnmobil-scout -p EnvironmentFile=/etc/wohnmobil-scout/umgebung
+     /opt/wohnmobil-scout/.venv/bin/python scout.py ueberwachung --testmail`
+  4. Den Dienst selbst einmal starten: `systemctl start wohnmobil-scout-ueberwachung.service`, dann `systemctl status` dazu (Ergebnis „success“).
+  5. Nach Freigabe: `systemctl enable --now wohnmobil-scout-ueberwachung.timer` (alle 5 Minuten).
+
+  Gemeldet wird ab dem zweiten Lauf in Folge, danach täglich erinnert, am Ende kommt eine Entwarnung. `/betrieb` zeigt den letzten Stand.
+  **Fällt der ganze Server, sein Netz oder der Mailversand aus, kommt keine Mail** – dafür zusätzlich einen externen Dienst auf die
+  Portal-Adresse `/gesund` ansetzen (Auswahl und Kosten: Betreiber).
 - Wöchentlich: `sudo -u scout .venv/bin/python scout.py audit --tage 7`, `… scout.py datenschutz` (fällige Löschungen, nur Bericht),
   `systemctl list-timers`.
 

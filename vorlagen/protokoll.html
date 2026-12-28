@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ankaufprotokoll {{ b.basis.fahrzeug }} – {{ firma.firma }}</title>
-<style>
+<style nonce="{{ csp_nonce() }}">
   body{font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;color:#111;background:#fff;margin:0}
   .seite{max-width:820px;margin:0 auto;padding:24px 20px 40px}
   h1{font-size:22px;margin:0} h2{font-size:15px;margin:22px 0 6px;padding-bottom:4px;border-bottom:2px solid #24524a;color:#24524a}
@@ -98,6 +98,7 @@
      Erstellt am {{ jetzt.strftime('%d.%m.%Y %H:%M') }}.</p>
 </div>
 <a class="drucken zurueck" href="/m#/besichtigung/{{ b.id }}">← Zur App</a>
-<button class="drucken" onclick="window.print()">Drucken / als PDF speichern</button>
+<button class="drucken" id="drucken">Drucken / als PDF speichern</button>
+<script nonce="{{ csp_nonce() }}">document.getElementById("drucken").onclick = function(){ window.print(); };</script>
 </body>
 </html>

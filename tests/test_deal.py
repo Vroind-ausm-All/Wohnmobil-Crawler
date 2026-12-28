@@ -186,7 +186,7 @@ def test_api_haendler_sieht_kalkulation_am_gebot_und_gebot_speichert_sie(markt, 
     if node:
         for pfad, wer in (("/haendler", hugo), ("/anfragen", anna)):
             datei = tmp_path / "s.js"
-            datei.write_text(re.findall(r"<script>(.*?)</script>", wer("GET", pfad)[1], re.S)[-1], encoding="utf-8")
+            datei.write_text(re.findall(r'<script nonce="[^"]*">(.*?)</script>', wer("GET", pfad)[1], re.S)[-1], encoding="utf-8")
             assert subprocess.run([node, "--check", str(datei)], capture_output=True, timeout=60).returncode == 0, pfad
 
 

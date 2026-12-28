@@ -5,8 +5,6 @@ import csv
 from datetime import datetime
 from pathlib import Path
 
-from jinja2 import Environment, FileSystemLoader
-
 from .anbieter import HERKUNFT_TEXT, einstufung
 from .bewertung.anschreiben import euro, tsd
 from .bewertung.deal_score import einstellungen as deal_einstellungen
@@ -20,6 +18,7 @@ from .bewertung.meldungen import ARTEN as MELDUNG_ARTEN
 from .bewertung.meldungen import meldungen
 from .bewertung.gruppen import nur_einmal
 from .kontakte import KANAELE
+from .web.sicherheit import vorlagen_umgebung
 
 PIPELINE_MAX = 60               # Zeilen im Bereich „Ankauf in Arbeit“; der Rest steht in der Liste (Filter „In Arbeit“)
 
@@ -42,7 +41,7 @@ def render_html(cfg: dict, zeilen: list[dict], basis: Path, fehler: str | None =
     """app = {"token": …} im Browser-Modus (python scout.py app), sonst statische Datei.
     team = Antwort von ``/api/team`` (nur mit angelegten Nutzern, sonst None): dann zeigt die Seite Bearbeiter-Badges, Zähler und Filter.
     anfragen = offene Verkaufsanfragen (nur Fahrzeugangaben, P7-02) für Meldungen und Kachel; None = nicht anzeigen (Bericht, ohne Recht)."""
-    env = Environment(loader=FileSystemLoader(str(basis / "vorlagen")), autoescape=True)
+    env = vorlagen_umgebung(basis)
     env.filters["euro"] = euro
     env.filters["tsd"] = tsd
     env.filters["stunden"] = stunden_text

@@ -19,7 +19,7 @@ Schon Kunde? Melden Sie sich unter der Adresse an, die Sie per E-Mail bekommen h
 <p id="fehler" class="hinweis warn" role="alert" hidden></p>
 <p id="fertig" class="hinweis" role="status" hidden></p>
 {% endblock %}
-{% block skript %}<script>
+{% block skript %}<script nonce="{{ csp_nonce() }}">
 (function(){
   var f = document.getElementById('f'), fehler = document.getElementById('fehler'), fertig = document.getElementById('fertig');
   function zeige(t){ fehler.textContent = t; fehler.hidden = !t; }

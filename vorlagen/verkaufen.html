@@ -7,7 +7,7 @@
 <link rel="icon" href="/static/icon-192.png">
 <title>Wohnmobil verkaufen – {{ firma }}</title>
 <link rel="stylesheet" href="/static/mobil.css">
-<style>
+<style nonce="{{ csp_nonce() }}">
 main{max-width:640px;margin:0 auto;padding:16px}
 .schritte{display:flex;gap:6px;margin:8px 0 16px;font-size:13px;color:var(--mute)} .schritte span{flex:1;border-top:4px solid var(--line);padding-top:4px}
 .schritte span.an{border-color:var(--akzent);color:var(--ink);font-weight:600}
@@ -92,7 +92,7 @@ nav.oben{display:flex;gap:12px;justify-content:flex-end;font-size:14px}
   </section>
   {% if portal %}{% include "portal_fuss.html" %}{% endif %}
 </main>
-<script>
+<script nonce="{{ csp_nonce() }}">
 var TOKEN = {{ token | tojson }}, PORTAL = {{ (portal or false) | tojson }}, FORMULAR = {{ (formular or "") | tojson }};
 (function(){
   var f = document.getElementById('f'), schritt = 1, fotos = [];

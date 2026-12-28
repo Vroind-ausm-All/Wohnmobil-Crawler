@@ -31,7 +31,6 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlparse
 
-from jinja2 import Environment, FileSystemLoader
 
 from .. import datenrechte
 from .. import verkauf as vk
@@ -42,7 +41,7 @@ from ..lebenszyklus import Kontingent, KundenKonto
 from ..plattform import SCHREIBBAR, Plattform
 from ..verkauf import Eingabefehler, VerkaufSpeicher
 from .api import MAX_FOTO, STATIC, _bild_bytes, Antwort
-from .sicherheit import SICHERHEITS_KOPF
+from .sicherheit import SICHERHEITS_KOPF, seiten_kopf, vorlagen_umgebung
 
 log = logging.getLogger("scout")
 
@@ -177,7 +176,7 @@ class PortalKontext:
         self.sperre = threading.Lock()
         self._konto: KundenKonto | None = None
         self._gesperrt = False                                                 # letzter bekannter Stand
-        self.env = Environment(loader=FileSystemLoader(str(basis / "vorlagen")), autoescape=True)
+        self.env = vorlagen_umgebung(basis)
 
     def gesperrt(self) -> bool:
         """Mandant vom Betreiber gesperrt (P8b-07): keine neuen Anfragen; Status und Löschen bleiben den Verkäufern erhalten."""
@@ -250,7 +249,7 @@ class PortalAnfrage:
         self.senden(status, json.dumps(obj, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
 
     def html(self, text: str, status: int = 200):
-        self.senden(status, text.encode("utf-8"), "text/html; charset=utf-8")
+        self.senden(status, text.encode("utf-8"), "text/html; charset=utf-8", seiten_kopf())
 
     def client_ip(self) -> str:
         """Schlüssel der Mengengrenzen. IPv6 zählt je /64: Ein Anschluss hat sonst beliebig viele Adressen."""

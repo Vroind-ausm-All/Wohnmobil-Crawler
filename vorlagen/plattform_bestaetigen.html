@@ -10,7 +10,7 @@
 <p id="fehler" class="hinweis warn" role="alert" hidden></p>
 <p id="fertig" class="hinweis" role="status" hidden></p>
 {% endblock %}
-{% block skript %}<script>
+{% block skript %}<script nonce="{{ csp_nonce() }}">
 (function(){
   // Der Einmal-Code steht nach dem „#“ im Link: Er wird nie als Adresse an den Server geschickt
   var code = '', f = document.getElementById('f'), fehler = document.getElementById('fehler'), fertig = document.getElementById('fertig');

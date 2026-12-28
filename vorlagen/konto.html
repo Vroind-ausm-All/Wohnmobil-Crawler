@@ -7,7 +7,7 @@
 <link rel="icon" href="/static/icon-192.png">
 <title>Vertrag und Daten – {{ firma }}</title>
 <link rel="stylesheet" href="/static/mobil.css">
-<style>
+<style nonce="{{ csp_nonce() }}">
 main{max-width:760px;margin:0 auto;padding:16px 16px 48px}
 nav.oben{display:flex;gap:12px;justify-content:flex-end;font-size:14px;flex-wrap:wrap}
 .menge{margin:12px 0} .menge div{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
@@ -64,7 +64,7 @@ nav.oben{display:flex;gap:12px;justify-content:flex-end;font-size:14px;flex-wrap
       <button class="knopf" type="submit">Auskunft zusammenstellen</button></form>
   </div>
 </main>
-<script>
+<script nonce="{{ csp_nonce() }}">
 (function(){
   var TOKEN = {{ token|tojson }}, meldung = document.getElementById('meldung');
   function sende(knopf, url, d){

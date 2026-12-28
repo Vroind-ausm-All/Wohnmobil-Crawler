@@ -7,7 +7,7 @@
 <link rel="icon" href="/static/icon-192.png">
 <title>Zwei-Faktor-Anmeldung – {{ firma }}</title>
 <link rel="stylesheet" href="/static/mobil.css">
-<style>
+<style nonce="{{ csp_nonce() }}">
 main{max-width:620px;margin:0 auto;padding:16px 16px 48px}
 nav.oben{display:flex;gap:12px;justify-content:flex-end;font-size:14px;flex-wrap:wrap}
 #qr svg{display:block;max-width:100%;height:auto;margin:8px 0} .schluessel{font-family:monospace;overflow-wrap:anywhere;font-size:16px}
@@ -65,7 +65,7 @@ nav.oben{display:flex;gap:12px;justify-content:flex-end;font-size:14px;flex-wrap
   </div>
   {% endif %}
 </main>
-{% if team %}<script>
+{% if team %}<script nonce="{{ csp_nonce() }}">
 (function(){
   var TOKEN = {{ token|tojson }}, meldung = document.getElementById('meldung');
   function $(id){ return document.getElementById(id); }
